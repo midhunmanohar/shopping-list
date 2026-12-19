@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Warm Paper type + shape scale, from PLAN.md section 10c. -->
+<resources>
+    <!-- type scale (fixed) -->
+    <dimen name="sp_heading">22sp</dimen>     <!-- screen heading, serif bold -->
+    <dimen name="sp_item">15sp</dimen>        <!-- item name, weight 600 -->
+    <dimen name="sp_meta">11sp</dimen>        <!-- "added by ..." -->
+    <dimen name="sp_section">11sp</dimen>     <!-- PENDING - 4, 700 caps -->
+    <dimen name="sp_tab">10sp</dimen>
+    <dimen name="sp_fab_glyph">26sp</dimen>
+    <dimen name="sp_pill">10sp</dimen>
+
+    <!-- shape scale (fixed) -->
+    <dimen name="r_card">15dp</dimen>
+    <dimen name="r_field">14dp</dimen>
+    <dimen name="r_fab">17dp</dimen>
+    <dimen name="r_checkbox">8dp</dimen>
+    <dimen name="r_pill">999dp</dimen>
+    <dimen name="r_sheet">24dp</dimen>
+
+    <!-- spacing -->
+    <dimen name="pad_screen">18dp</dimen>
+    <dimen name="gap_card">9dp</dimen>
+    <dimen name="card_pad_v">13dp</dimen>
+    <dimen name="card_pad_h">14dp</dimen>
+    <dimen name="size_checkbox">24dp</dimen>
+    <dimen name="size_fab">52dp</dimen>
+    <dimen name="height_field">42dp</dimen>
+    <dimen name="height_field_lg">50dp</dimen>
+    <dimen name="height_button">48dp</dimen>
+    <dimen name="height_tabbar">70dp</dimen>
+    <dimen name="height_navicon">34dp</dimen>
+
+    <!-- elevation: cards only -->
+    <dimen name="elev_card">2dp</dimen>
+</resources>

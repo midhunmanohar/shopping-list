@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/checkbox_stroke"/>
+            <corners android:radius="@dimen/r_checkbox"/>
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/checkbox_fill"/>
+            <stroke android:width="1.6dp" android:color="@color/checkbox_stroke"/>
+            <corners android:radius="@dimen/r_checkbox"/>
+        </shape>
+    </item>
+</selector>

@@ -1,0 +1,36 @@
+# --- Android / Gradle build output ---
+build/
+app/build/
+.gradle/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# --- Node / Cloud Functions ---
+node_modules/
+functions/node_modules/
+npm-debug.log*
+
+# --- SECRETS: never commit these ---
+# keystore.properties holds the release keystore password. If this leaks, the
+# signing key is compromised and the app can never be updated again.
+keystore.properties
+*.jks
+*.keystore
+# Firebase config (contains the Android API key + OAuth client id)
+google-services.json
+app/google-services.json
+.firebaserc
+
+# --- Dev notes that contain live household data ---
+# RESUME.md has the real household id + invite code; keep it local.
+RESUME.md
+
+# --- local/dev scratch ---
+firestore-debug.log
+*.log
+.DS_Store
+*.tmp

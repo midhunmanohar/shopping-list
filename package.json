@@ -1,0 +1,16 @@
+{
+  "name": "shopping-list-firebase",
+  "private": true,
+  "type": "module",
+  "description": "Firebase tooling for the Shopping List Android app (rules tests + functions deploy).",
+  "scripts": {
+    "rules:test": "firebase emulators:exec --only firestore --project shopping-list-2dac9 \"node rules.test.mjs\"",
+    "rules:deploy": "firebase deploy --only firestore:rules,firestore:indexes",
+    "functions:deploy": "firebase deploy --only functions"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "firebase": "^12.0.0",
+    "firebase-tools": "^16.0.0"
+  }
+}

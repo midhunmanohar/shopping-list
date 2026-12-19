@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1x1 home-screen widget: tap to add a configured tag's item, no app screen. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="56dp"
+    android:minHeight="56dp"
+    android:targetCellWidth="1"
+    android:targetCellHeight="1"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/widget_tag"
+    android:previewLayout="@layout/widget_tag"
+    android:configure="com.midhun.shoppinglist.WidgetConfigActivity"
+    android:resizeMode="none"
+    android:widgetCategory="home_screen"/>

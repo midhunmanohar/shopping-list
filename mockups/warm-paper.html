@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Warm Paper — all screens</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #2a2723;
+    color: #f0e9df;
+    font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    padding: 46px 30px 70px;
+  }
+  h1 { font-size: 25px; font-weight: 600; letter-spacing: -.3px; margin-bottom: 5px; }
+  .sub { color: #a2988a; font-size: 14px; margin-bottom: 40px; }
+  .grid { display: grid; grid-template-columns: repeat(3, max-content); gap: 44px 52px; justify-content: center; }
+  .col { display: flex; flex-direction: column; align-items: center; }
+  .label { font-size: 14px; font-weight: 600; margin-bottom: 3px; }
+  .lsub { font-size: 11.5px; color: #9c9285; margin-bottom: 15px; }
+
+  .phone { width: 320px; height: 660px; border-radius: 38px; padding: 10px; background: #1d1b18; box-shadow: 0 24px 60px rgba(0,0,0,.5), inset 0 0 0 1px #302d28; }
+  .screen { width: 100%; height: 100%; border-radius: 30px; overflow: hidden; display: flex; flex-direction: column; background: #F7F2E9; position: relative; }
+  .statusbar { height: 26px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; font-size: 11px; font-weight: 600; color: #7a6f60; flex-shrink: 0; }
+  .navbar { display: flex; align-items: center; justify-content: space-between; padding: 8px 18px 14px; flex-shrink: 0; }
+  .navbar .title { font-size: 22px; font-weight: 700; color: #2F2A22; font-family: Georgia, 'Times New Roman', serif; letter-spacing: -.3px; }
+  .navicon { width: 34px; height: 34px; border-radius: 11px; display: flex; align-items: center; justify-content: center; font-size: 16px; background: #EFE6D8; color: #6B5D4D; border: 1px solid #E2D6C4; }
+  .content { flex: 1; overflow: hidden; padding: 4px 18px 84px; }
+  .fab { position: absolute; right: 18px; bottom: 74px; width: 52px; height: 52px; border-radius: 17px; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 300; background: #C9803A; color: #fff; box-shadow: 0 8px 20px rgba(180,110,40,.35); }
+  .tabbar { height: 56px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-around; padding: 0 8px; background: #FFFDF8; border-top: 1px solid #ECE2D0; }
+  .tab { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; font-weight: 600; color: #A3917A; }
+  .tab.active { color: #C9803A; }
+  .tab .ic { font-size: 17px; }
+
+  .item { display: flex; align-items: center; gap: 12px; padding: 13px 14px; border-radius: 15px; margin-bottom: 9px; background: #FFFDF8; border: 1px solid #EAE0CF; box-shadow: 0 2px 6px rgba(80,60,30,.06); }
+  .check { width: 24px; height: 24px; border-radius: 8px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; background: #F0E7D7; border: 1.6px solid #C9A86A; color: transparent; }
+  .check.done { background: #C9A86A; color: #FFFDF8; }
+  .item .name { font-size: 15px; font-weight: 600; color: #332C22; flex: 1; }
+  .item .meta { font-size: 11px; font-weight: 500; color: #97886F; margin-top: 2px; }
+  .section-hdr { font-size: 11px; font-weight: 700; letter-spacing: 1.1px; text-transform: uppercase; color: #A3917A; margin: 14px 4px 10px; }
+  .search { display: flex; align-items: center; gap: 9px; height: 42px; border-radius: 14px; padding: 0 14px; margin-bottom: 14px; font-size: 13px; background: #FFFDF8; border: 1px solid #E8DDCB; color: #A08F79; }
+  .pill { font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: #F2E6CF; color: #A56F2D; }
+
+  /* add-item sheet */
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #FFFDF8; border-top: 1px solid #EAE0CF; border-radius: 24px 24px 0 0; padding: 16px 18px 22px; box-shadow: 0 -10px 30px rgba(80,60,30,.12); }
+  .grabber { width: 40px; height: 4px; border-radius: 6px; background: #E0D3BC; margin: 0 auto 14px; }
+  .sheet h3 { font-size: 16px; font-weight: 700; color: #2F2A22; font-family: Georgia, serif; margin-bottom: 14px; }
+  .field { height: 50px; border-radius: 14px; border: 1.6px solid #C9A86A; background: #FFFEFB; padding: 0 14px; display: flex; align-items: center; font-size: 15px; font-weight: 600; color: #332C22; margin-bottom: 12px; }
+  .field .caret { width: 1.6px; height: 18px; background: #C9803A; margin-left: 2px; }
+  .seg { display: flex; background: #F2ECE0; border-radius: 12px; padding: 3px; margin-bottom: 14px; }
+  .seg div { flex: 1; text-align: center; font-size: 12.5px; font-weight: 600; padding: 9px 0; border-radius: 9px; color: #A3917A; }
+  .seg .on { background: #FFFDF8; color: #C9803A; box-shadow: 0 1px 3px rgba(80,60,30,.1); }
+  .btn { height: 48px; border-radius: 14px; background: #C9803A; color: #fff; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 16px rgba(180,110,40,.3); }
+  .dim { position: absolute; inset: 0; background: rgba(47,42,34,.42); }
+
+  /* scan screen */
+  .scanwrap { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 26px; text-align: center; }
+  .nfcring { width: 150px; height: 150px; border-radius: 50%; border: 2px dashed #C9A86A; display: flex; align-items: center; justify-content: center; font-size: 48px; color: #C9803A; margin-bottom: 26px; background: #FBF6EC; }
+  .scantitle { font-size: 19px; font-weight: 700; color: #2F2A22; font-family: Georgia, serif; margin-bottom: 8px; }
+  .scansub { font-size: 13px; color: #97886F; line-height: 1.5; }
+  .tagrow { display: flex; align-items: center; gap: 11px; padding: 12px 13px; border-radius: 14px; background: #FFFDF8; border: 1px solid #EAE0CF; margin-bottom: 8px; }
+  .tagrow .tname { font-size: 14px; font-weight: 600; color: #332C22; flex: 1; }
+  .tagrow .tuid { font-size: 10.5px; color: #97886F; font-weight: 500; letter-spacing: .3px; }
+  .tagrow .edit { font-size: 15px; color: #C9803A; }
+</style>
+</head>
+<body>
+  <h1>Warm Paper — the chosen theme, all tabs</h1>
+  <p class="sub">Six screens in the picked skin. Same tokens as the sheet (§10c). Serif heading, cream ground, amber accent, white cards.</p>
+
+  <div class="grid">
+
+    <!-- 1 SHOPPING -->
+    <div class="col">
+      <div class="label">1 · Shopping</div>
+      <div class="lsub">the default tab · pending + ordered</div>
+      <div class="phone"><div class="screen">
+        <div class="statusbar"><span>9:41</span><span>◐ ▮▮▮</span></div>
+        <div class="navbar"><div class="title">Shopping</div><div class="navicon">⚙</div></div>
+        <div class="content">
+          <div class="search">⌕ &nbsp;Search list…</div>
+          <div class="section-hdr">Pending · 4</div>
+          <div class="item"><div class="check"></div><div><div class="name">Pumpkin</div><div class="meta">added by Midhun · 2h ago</div></div></div>
+          <div class="item"><div class="check"></div><div><div class="name">Milk 2L</div><div class="meta">added by Anu · yesterday</div></div></div>
+          <div class="item"><div class="check"></div><div><div class="name">Basmati rice</div><div class="meta">added by Midhun · yesterday</div></div></div>
+          <div class="item"><div class="check"></div><div><div class="name">Dish soap</div><div class="meta">added by NFC tag · 2d ago</div></div></div>
+          <div class="section-hdr">Ordered · 1</div>
+          <div class="item" style="opacity:.55"><div class="check done">✓</div><div><div class="name">Coffee</div><div class="meta">ordered by Anu · 3d ago</div></div></div>
+        </div>
+        <div class="fab">+</div>
+        <div class="tabbar">
+          <div class="tab active"><div class="ic">◫</div>Shop</div>
+          <div class="tab"><div class="ic">◷</div>Remind</div>
+          <div class="tab"><div class="ic">⌁</div>Scan</div>
+          <div class="tab"><div class="ic">◈</div>Admin</div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- 2 ADD ITEM SHEET -->
+    <div class="col">
+      <div class="label">2 · Add item</div>
+      <div class="lsub">bottom sheet · type + kind toggle</div>
+      <div class="phone"><div class="screen">
+        <div class="statusbar"><span>9:41</span><span>◐ ▮▮▮</span></div>
+        <div class="navbar"><div class="title">Shopping</div><div class="navicon">⚙</div></div>
+        <div class="content" style="opacity:.55">
+          <div class="search">⌕ &nbsp;Search list…</div>
+          <div class="section-hdr">Pending · 4</div>
+          <div class="item"><div class="check"></div><div><div class="name">Pumpkin</div><div class="meta">added by Midhun · 2h ago</div></div></div>
+          <div class="item"><div class="check"></div><div><div class="name">Milk 2L</div><div class="meta">added by Anu · yesterday</div></div></div>
+        </div>
+        <div class="dim"></div>
+        <div class="sheet">
+          <div class="grabber"></div>
+          <h3>Add item</h3>
+          <div class="field">Pumpkin<span class="caret"></span></div>
+          <div class="seg"><div class="on">Shopping</div><div>Reminder</div></div>
+          <div class="btn">Add to list</div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- 3 REMINDERS -->
+    <div class="col">
+      <div class="label">3 · Reminders</div>
+      <div class="lsub">due-date chip · done state</div>
+      <div class="phone"><div class="screen">
+        <div class="statusbar"><span>9:41</span><span>◐ ▮▮▮</span></div>
+        <div class="navbar"><div class="title">Reminders</div><div class="navicon">⚙</div></div>
+        <div class="content">
+          <div class="search">⌕ &nbsp;Search reminders…</div>
+          <div class="section-hdr">Due soon · 2</div>
+          <div class="item"><div class="check"></div>
+            <div style="flex:1"><div class="name">Pay electricity bill</div><div class="meta">due tomorrow · 9:00 AM</div></div>
+            <div class="pill">DUE</div>
+          </div>
+          <div class="item"><div class="check"></div>
+            <div style="flex:1"><div class="name">Book gas refill</div><div class="meta">due 20 Dec · 6:00 PM</div></div>
+            <div class="pill">DUE</div>
+          </div>
+          <div class="section-hdr">Later · 1</div>
+          <div class="item"><div class="check"></div>
+            <div style="flex:1"><div class="name">Water purifier filter</div><div class="meta">due 25 Dec · 10:00 AM</div></div>
+          </div>
+          <div class="section-hdr">Done</div>
+          <div class="item" style="opacity:.55"><div class="check done">✓</div><div><div class="name">Renew gym membership</div><div class="meta">done by Midhun · 2d ago</div></div></div>
+        </div>
+        <div class="fab">+</div>
+        <div class="tabbar">
+          <div class="tab"><div class="ic">◫</div>Shop</div>
+          <div class="tab active"><div class="ic">◷</div>Remind</div>
+          <div class="tab"><div class="ic">⌁</div>Scan</div>
+          <div class="tab"><div class="ic">◈</div>Admin</div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- 4 SCAN -->
+    <div class="col">
+      <div class="label">4 · Scan</div>
+      <div class="lsub">hold tag to phone · one-tap add</div>
+      <div class="phone"><div class="screen">
+        <div class="statusbar"><span>9:41</span><span>◐ ▮▮▮</span></div>
+        <div class="navbar"><div class="title">Scan</div><div class="navicon">⚙</div></div>
+        <div class="scanwrap">
+          <div class="nfcring">⌁</div>
+          <div class="scantitle">Hold tag to phone</div>
+          <div class="scansub">You'll get a one-tap<br>“Add Pumpkin” screen.</div>
+        </div>
+        <div class="tabbar">
+          <div class="tab"><div class="ic">◫</div>Shop</div>
+          <div class="tab"><div class="ic">◷</div>Remind</div>
+          <div class="tab active"><div class="ic">⌁</div>Scan</div>
+          <div class="tab"><div class="ic">◈</div>Admin</div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- 5 ADMIN TAGS -->
+    <div class="col">
+      <div class="label">5 · Admin — Tags</div>
+      <div class="lsub">you only · label ↔ item name</div>
+      <div class="phone"><div class="screen">
+        <div class="statusbar"><span>9:41</span><span>◐ ▮▮▮</span></div>
+        <div class="navbar"><div class="title">Tags</div><div class="navicon">+</div></div>
+        <div class="content">
+          <div class="section-hdr">Configured · 3</div>
+          <div class="tagrow"><div class="check" style="background:#F2E6CF;border-color:#C9A86A">◈</div>
+            <div style="flex:1"><div class="tname">Pumpkin</div><div class="tuid">04:A2:9F:…:1C</div></div><div class="edit">✎</div></div>
+          <div class="tagrow"><div class="check" style="background:#F2E6CF;border-color:#C9A86A">◈</div>
+            <div style="flex:1"><div class="tname">Dish soap</div><div class="tuid">04:B7:11:…:9E</div></div><div class="edit">✎</div></div>
+          <div class="tagrow"><div class="check" style="background:#F2E6CF;border-color:#C9A86A">◈</div>
+            <div style="flex:1"><div class="tname">Curd</div><div class="tuid">04:C4:8A:…:22</div></div><div class="edit">✎</div></div>
+          <div class="section-hdr">Inactive · 1</div>
+          <div class="tagrow" style="opacity:.5"><div class="check" style="background:#F2E6CF;border-color:#C9A86A">◈</div>
+            <div style="flex:1"><div class="tname">Old tag</div><div class="tuid">04:D1:22:…:7A</div></div><div class="edit">✎</div></div>
+        </div>
+        <div class="tabbar">
+          <div class="tab"><div class="ic">◫</div>Shop</div>
+          <div class="tab"><div class="ic">◷</div>Remind</div>
+          <div class="tab"><div class="ic">⌁</div>Scan</div>
+          <div class="tab active"><div class="ic">◈</div>Admin</div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- 6 SIGN IN / HOUSEHOLD -->
+    <div class="col">
+      <div class="label">6 · First run</div>
+      <div class="lsub">welcome · create or join household</div>
+      <div class="phone"><div class="screen">
+        <div class="statusbar"><span>9:41</span><span>◐ ▮▮▮</span></div>
+        <div class="content" style="display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 26px 40px">
+          <div style="font-size:44px;margin-bottom:18px">🛒</div>
+          <div style="font-size:24px;font-weight:700;color:#2F2A22;font-family:Georgia,serif;margin-bottom:9px">Shipping List</div>
+          <div style="font-size:13px;color:#97886F;line-height:1.55;margin-bottom:30px">One list, two phones.<br>Tap, scan, done.</div>
+          <div style="width:100%;height:50px;border-radius:14px;background:#C9803A;color:#fff;font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 16px rgba(180,110,40,.3);margin-bottom:11px">Continue with Google</div>
+          <div style="width:100%;height:50px;border-radius:14px;background:#FFFDF8;border:1px solid #E8DDCB;color:#7a6f60;font-size:13.5px;font-weight:600;display:flex;align-items:center;justify-content:center">Join with invite code</div>
+        </div>
+        <div style="height:30px"></div>
+      </div></div>
+    </div>
+
+  </div>
+</body>
+</html>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Warm Paper. Light-only: no values-night variant in v1. -->
+    <style name="Theme.ShoppingList" parent="Theme.Material3.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bg_window</item>
+        <item name="colorPrimary">@color/accent</item>
+        <item name="colorOnPrimary">@color/bg_card</item>
+        <item name="colorSurface">@color/bg_card</item>
+        <item name="colorOnSurface">@color/text_primary</item>
+        <item name="android:statusBarColor">@color/bg_window</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">@color/bg_card</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="Text.Heading" parent="">
+        <item name="android:textSize">@dimen/sp_heading</item>
+        <item name="android:textColor">@color/text_title</item>
+        <item name="android:fontFamily">serif</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Text.Item" parent="">
+        <item name="android:textSize">@dimen/sp_item</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Text.Meta" parent="">
+        <item name="android:textSize">@dimen/sp_meta</item>
+        <item name="android:textColor">@color/text_meta</item>
+    </style>
+
+    <style name="Text.Section" parent="">
+        <item name="android:textSize">@dimen/sp_section</item>
+        <item name="android:textColor">@color/text_section</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.1</item>
+        <item name="android:textAllCaps">true</item>
+    </style>
+</resources>

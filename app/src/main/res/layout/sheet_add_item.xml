@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/sheet"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@color/bg_card"
+    android:paddingHorizontal="@dimen/pad_screen"
+    android:paddingTop="16dp"
+    android:paddingBottom="22dp">
+
+    <View
+        android:layout_width="40dp"
+        android:layout_height="4dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginBottom="14dp"
+        android:background="#E0D3BC"/>
+
+    <TextView
+        style="@style/Text.Heading"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="14dp"
+        android:textSize="16sp"
+        android:text="Add item"/>
+
+    <EditText
+        android:id="@+id/input_name"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/height_field_lg"
+        android:background="@drawable/bg_field"
+        android:paddingHorizontal="14dp"
+        android:textSize="@dimen/sp_item"
+        android:textStyle="bold"
+        android:textColor="@color/text_primary"
+        android:hint="Item name"
+        android:inputType="textCapSentences"
+        android:imeOptions="actionDone"/>
+
+    <LinearLayout
+        android:id="@+id/segment"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_segment"
+        android:orientation="horizontal"
+        android:padding="3dp">
+
+        <TextView
+            android:id="@+id/seg_shopping"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@drawable/bg_segment_on"
+            android:gravity="center"
+            android:paddingVertical="9dp"
+            android:textSize="12.5sp"
+            android:textStyle="bold"
+            android:textColor="@color/accent"
+            android:text="Shopping"/>
+
+        <TextView
+            android:id="@+id/seg_reminder"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:paddingVertical="9dp"
+            android:textSize="12.5sp"
+            android:textStyle="bold"
+            android:textColor="@color/text_section"
+            android:text="Reminder"/>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/btn_add"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/height_button"
+        android:layout_marginTop="14dp"
+        android:background="@drawable/bg_fab"
+        android:elevation="4dp"
+        android:gravity="center"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:textColor="@color/bg_card"
+        android:text="Add to list"/>
+</LinearLayout>

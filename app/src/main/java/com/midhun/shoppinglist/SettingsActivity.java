@@ -1,0 +1,112 @@
+package com.midhun.shoppinglist;
+
+import android.content.Intent;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+
+import com.midhun.shoppinglist.auth.GoogleAuth;
+import com.midhun.shoppinglist.data.HouseholdStore;
+import com.midhun.shoppinglist.data.Repo;
+import com.midhun.shoppinglist.push.Notifications;
+
+/**
+ * Settings (Phase 5): account, notifications, sign out.
+ *
+ * Decision #5: no self-notify toggle in v1 — notifications are all-members.
+ * The notification switch therefore opens the system channel/notification
+ * settings (Android won't let an app silently re-enable a channel the user
+ * turned off).
+ */
+public class SettingsActivity extends AppCompatActivity {
+
+    private LinearLayout list;
+    private HouseholdStore store;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        setContentView(R.layout.activity_settings);
+
+        store = new HouseholdStore(this);
+        list = findViewById(R.id.settings_list);
+
+        View root = findViewById(R.id.settings_root);
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            Insets bars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            v.setPadding(v.getPaddingLeft(), bars.top + dp(30),
+                    v.getPaddingRight(), bars.bottom + dp(10));
+            return insets;
+        });
+
+        render();
+    }
+
+    private void render() {
+        list.removeAllViews();
+
+        // Account
+        addRow("Account", Repo.displayName() + " · " + Repo.email(), null);
+        // Notifications
+        addRow("Notifications",
+                Notifications.hasPermission(this) ? "On — tap to manage" : "Off — tap to turn on",
+                v -> openNotificationSettings());
+        // Sign out
+        addRow("Sign out", "Sign out of this phone", v -> confirmSignOut());
+    }
+
+    private void openNotificationSettings() {
+        // Best: app notification settings (channel + permission in one place).
+        Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+        i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:" + getPackageName())));
+        }
+    }
+
+    private void confirmSignOut() {
+        new AlertDialog.Builder(this)
+                .setTitle("Sign out")
+                .setMessage("Sign out of " + Repo.displayName() + "?")
+                .setPositiveButton("Sign out", (d, w) -> {
+                    GoogleAuth.signOut();
+                    store.clear();
+                    startActivity(new Intent(this, GateActivity.class));
+                    finish();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void addRow(String title, String sub, View.OnClickListener click) {
+        View row = LayoutInflater.from(this).inflate(R.layout.row_item, list, false);
+        TextView name = row.findViewById(R.id.item_name);
+        TextView meta = row.findViewById(R.id.item_meta);
+        View check = row.findViewById(R.id.item_check);
+        name.setText(title);
+        meta.setText(sub);
+        check.setVisibility(View.GONE);
+        if (click != null) row.setOnClickListener(click);
+        list.addView(row);
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}

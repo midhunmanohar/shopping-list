@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- dashed amber ring, scan screen (mockup 4) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#FBF6EC"/>
+    <stroke android:width="2dp" android:color="@color/checkbox_stroke"
+        android:dashWidth="6dp" android:dashGap="5dp"/>
+</shape>

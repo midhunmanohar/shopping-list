@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/item_card"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:background="@drawable/bg_card"
+    android:elevation="@dimen/elev_card"
+    android:paddingVertical="@dimen/card_pad_v"
+    android:paddingHorizontal="@dimen/card_pad_h"
+    android:layout_marginBottom="@dimen/gap_card">
+
+    <View
+        android:id="@+id/item_check"
+        android:layout_width="@dimen/size_checkbox"
+        android:layout_height="@dimen/size_checkbox"
+        android:background="@drawable/bg_checkbox"/>
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:layout_marginStart="12dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/item_name"
+            style="@style/Text.Item"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Pumpkin"/>
+
+        <TextView
+            android:id="@+id/item_meta"
+            style="@style/Text.Meta"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="added by Midhun · 2h ago"/>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/item_pill"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_pill"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="3dp"
+        android:textSize="@dimen/sp_pill"
+        android:textStyle="bold"
+        android:textColor="@color/accent_text"
+        android:text="DUE"
+        android:visibility="gone"/>
+</LinearLayout>

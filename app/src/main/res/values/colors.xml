@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Warm Paper — token set. Generated from PLAN.md section 10c (2026-12-17).
+  The chosen theme is the app's only skin in v1: light-only, flat fills,
+  one accent, shadow on cards only. Do not add a values-night variant.
+-->
+<resources>
+    <!-- surfaces -->
+    <color name="bg_window">#F7F2E9</color>
+    <color name="bg_card">#FFFDF8</color>
+    <color name="stroke_card">#EAE0CF</color>
+    <color name="stroke_field">#E8DDCB</color>
+
+    <!-- text -->
+    <color name="text_primary">#332C22</color>
+    <color name="text_title">#2F2A22</color>
+    <color name="text_meta">#97886F</color>
+    <color name="text_section">#A3917A</color>
+
+    <!-- accent -->
+    <color name="accent">#C9803A</color>
+    <color name="accent_soft">#F2E6CF</color>
+    <color name="accent_text">#A56F2D</color>
+
+    <!-- checkbox -->
+    <color name="checkbox_fill">#F0E7D7</color>
+    <color name="checkbox_stroke">#C9A86A</color>
+
+    <!-- shadow / scrim -->
+    <color name="card_shadow">#0F503C1E</color>   <!-- rgba(80,60,30,.06) over cream -->
+    <color name="fab_shadow">#59B46E28</color>    <!-- rgba(180,110,40,.35) -->
+    <color name="scrim">#6B2F2A22</color>         <!-- rgba(47,42,34,.42) -->
+</resources>

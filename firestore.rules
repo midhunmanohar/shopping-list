@@ -1,0 +1,139 @@
+rules_version = '2';
+
+// Shopping List — Firestore security rules
+// Household model: households/{hid} with subcollections members/ items/ tags/ events/.
+// Roles: admin (Midhun) owns tags + invite; member (wife) can read everything and
+// write items. Rule design mirrors PLAN.md §3/§4.
+//
+// NOTE on the invite flow: a not-yet-member must be able to *find* the household
+// by inviteCode, so `households` read is allowed for any signed-in user, but only
+// for documents whose invite is live OR whose memberIds contains the caller.
+// (Firestore rules cannot do collection-group "query with filter" tricks, so the
+// list rule is intentionally: signed-in users may read households; invite codes
+// are short-lived and contain no item data. Member-only data lives in subcollections.)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function uid() {
+      return request.auth.uid;
+    }
+
+    function memberDoc(hid) {
+      return get(/databases/$(database)/documents/households/$(hid)/members/$(uid())).data;
+    }
+
+    function isMember(hid) {
+      return exists(/databases/$(database)/documents/households/$(hid)/members/$(uid()));
+    }
+
+    function isAdmin(hid) {
+      return isMember(hid) && memberDoc(hid).role == 'admin';
+    }
+
+    function isInviteLive(hid) {
+      let h = get(/databases/$(database)/documents/households/$(hid)).data;
+      // NOTE: `.toMillis()` is NOT available on a value read via get() in
+      // rules (tested: "Function not found error: Name: [toMillis]").
+      // Timestamp fields compare directly against request.time.
+      return h.inviteExpiresAt > request.time;
+    }
+
+    // The joining client must pass the invite code it typed as a request
+    // value; rules can't read query filters, so the app sends it in the
+    // member doc as `inviteCodeUsed` and we compare it to the live code.
+    // (Field is not persisted by the app — it is a write-time assertion.)
+    function inviteMatches(hid) {
+      let h = get(/databases/$(database)/documents/households/$(hid)).data;
+      return isInviteLive(hid)
+             && request.resource.data.inviteCodeUsed == h.inviteCode;
+    }
+
+    // ---------- households ----------
+    match /households/{hid} {
+      // Any signed-in user may read household docs (needed for invite lookup).
+      // Item/tag data lives in subcollections, which are gated below.
+      allow read: if isSignedIn();
+
+      // Only an existing admin may change the household metadata.
+      allow update: if isAdmin(hid) && request.resource.data.inviteCode is string;
+
+      // Create: the creator becomes admin in a second step (member doc), so
+      // creation is allowed for a signed-in user; memberIds starts with self.
+      allow create: if isSignedIn()
+                    && request.resource.data.memberIds.hasAny([uid()]);
+
+      // Nobody deletes a household from the client.
+      allow delete: if false;
+
+      // ---------- members ----------
+      match /members/{mid} {
+        allow read: if isSignedIn() && isMember(hid);
+
+        // You can add yourself (create household, or join via invite).
+        // Joining requires a live invite AND the code the user typed to match.
+        allow create: if isSignedIn()
+                      && mid == uid()
+                      && (
+                           // creator path: household doc already lists me
+                           get(/databases/$(database)/documents/households/$(hid)).data.memberIds.hasAny([uid()])
+                           // join path: live invite + code matches
+                           || inviteMatches(hid)
+                         );
+
+        // Only the admin may change roles / remove members;
+        // a member may leave (delete own doc).
+        allow update: if isAdmin(hid);
+        allow delete: if isAdmin(hid) || mid == uid();
+      }
+
+      // ---------- items ----------
+      match /items/{itemId} {
+        allow read: if isMember(hid);
+
+        // Any member may add an item; addedBy must be the caller.
+        allow create: if isMember(hid)
+                      && request.resource.data.addedBy == uid();
+
+        // Any member may change status (order/done) or edit; keep addedBy immutable.
+        allow update: if isMember(hid)
+                      && request.resource.data.addedBy == resource.data.addedBy;
+
+        // 2026-12-18: any household member may hard-delete an item (the
+        // next-day ordered-list cleanup runs on both phones). Every delete
+        // logs an item_deleted event so the Phase 3 Cloud Function can notify
+        // all household members.
+        allow delete: if isMember(hid);
+      }
+
+      // ---------- tags (NFC) ----------
+      match /tags/{tagId} {
+        allow read: if isMember(hid);
+
+        // Only the admin configures/edits/deactivates tags.
+        allow create: if isAdmin(hid)
+                      && request.resource.data.createdBy == uid();
+        allow update, delete: if isAdmin(hid);
+      }
+
+      // ---------- events (audit + notification fan-out) ----------
+      match /events/{eventId} {
+        allow read: if isMember(hid);
+        // Append-only by members; the Cloud Function triggers on these.
+        allow create: if isMember(hid) && request.resource.data.actorUid == uid();
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------- device FCM tokens ----------
+    // Owner-only. The Cloud Function reads these with admin privileges.
+    match /devices/{uid_}/tokens/{tokenId} {
+      allow read, write: if isSignedIn() && uid_ == uid();
+    }
+  }
+}

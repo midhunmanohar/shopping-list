@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/scan_activity_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/bg_window"
+    android:paddingHorizontal="@dimen/pad_screen"
+    android:paddingTop="46dp"
+    android:paddingBottom="26dp">
+
+    <TextView
+        android:id="@+id/scan_title"
+        style="@style/Text.Heading"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Scan to add"/>
+
+    <TextView
+        android:id="@+id/scan_subtitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textSize="13sp"
+        android:textColor="@color/text_meta"
+        android:text="Hold a tag to your phone"/>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"/>
+
+    <TextView
+        android:id="@+id/scan_ring"
+        android:layout_width="120dp"
+        android:layout_height="120dp"
+        android:layout_gravity="center_horizontal"
+        android:background="@drawable/bg_nfc_ring"
+        android:gravity="center"
+        android:textSize="38sp"
+        android:textColor="@color/accent"
+        android:text="⌁"/>
+
+    <TextView
+        android:id="@+id/scan_item_name"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="22dp"
+        android:textSize="26sp"
+        android:fontFamily="serif"
+        android:textStyle="bold"
+        android:textColor="@color/text_title"
+        android:text="…"/>
+
+    <TextView
+        android:id="@+id/scan_note"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="6dp"
+        android:textSize="13sp"
+        android:textColor="@color/text_meta"
+        android:text=""/>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"/>
+
+    <TextView
+        android:id="@+id/scan_add_btn"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/height_button"
+        android:background="@drawable/bg_fab"
+        android:elevation="4dp"
+        android:gravity="center"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:textColor="@color/bg_card"
+        android:text="Add to list"/>
+
+    <TextView
+        android:id="@+id/scan_dismiss_btn"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/height_button"
+        android:layout_marginTop="10dp"
+        android:gravity="center"
+        android:textSize="14sp"
+        android:textColor="@color/text_meta"
+        android:text="Not now"/>
+</LinearLayout>

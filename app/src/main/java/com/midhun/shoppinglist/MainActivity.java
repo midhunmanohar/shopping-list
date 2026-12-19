@@ -764,40 +764,31 @@ public class MainActivity extends AppCompatActivity {
                 });
                 return;
             }
-            btnAdd.setEnabled(false);
+
+            // 2026-12-19 (Midhun): the sheet used to stay up until THREE
+            // sequential Firestore round-trips finished (dup query → item
+            // write → event write) — 1-2s on a phone network, with a disabled
+            // TextView giving no visual feedback. Malavika tapped Add again
+            // and again thinking the app had hung.
+            // Now: dismiss on the first tap (instant feedback — the list is a
+            // snapshot listener so the item appears on its own) and do the
+            // write in the background. Failures come back as a toast.
+            dlg.dismiss();
+            final long due = dueMs[0];
             new Thread(() -> {
-                // 2026-12-19: check BEFORE writing so we can say why. The same
-                // gate also exists in ItemsStore (NFC/widget paths).
-                boolean dup = ItemsStore.isNamePending(hid, k, name);
-                if (dup) {
-                    runOnUiThread(() -> {
-                        btnAdd.setEnabled(true);
-                        inputName.setError("Already on list");
-                        Toast.makeText(this, "Already on list", Toast.LENGTH_SHORT).show();
-                    });
-                    return;
-                }
+                // addWithDue already runs the duplicate gate — it returns
+                // DUPLICATE (not null) for an existing item, so no extra query.
                 String id = ItemsStore.addWithDue(hid, k, name, "",
-                        dueMs[0] == 0L ? null : new com.google.firebase.Timestamp(new java.util.Date(dueMs[0])));
-                runOnUiThread(() -> {
-                    // 2026-12-19: always collapse the sheet. Previously only
-                    // the success toast fired and the dialog stayed on screen
-                    // with the typed text — "new item add box not disappearing".
-                    btnAdd.setEnabled(true);
-                    dlg.dismiss();
-                    // addWithDue returns null for BOTH a duplicate and a failed
-                    // write (no network). Saying "Already on list" for a network
-                    // failure is a lie — re-check which one it was.
-                    if (id == null) {
-                        new Thread(() -> {
-                            boolean wasDup = ItemsStore.isNamePending(hid, k, name);
-                            runOnUiThread(() -> Toast.makeText(this,
-                                    wasDup ? "Already on list"
-                                        : "Couldn't save — check your connection",
-                                    Toast.LENGTH_SHORT).show());
-                        }).start();
-                    }
-                });
+                        due == 0L ? null
+                                : new com.google.firebase.Timestamp(new java.util.Date(due)));
+                if (ItemsStore.DUPLICATE.equals(id)) {
+                    runOnUiThread(() -> Toast.makeText(this, "Already on list",
+                            Toast.LENGTH_SHORT).show());
+                } else if (id == null) {
+                    runOnUiThread(() -> Toast.makeText(this,
+                            "Couldn't save — check your connection",
+                            Toast.LENGTH_SHORT).show());
+                }
             }).start();
         });
 

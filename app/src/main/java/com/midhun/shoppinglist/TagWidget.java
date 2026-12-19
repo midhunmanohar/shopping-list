@@ -68,7 +68,10 @@ public class TagWidget extends AppWidgetProvider {
             }
             String id = ItemsStore.addFromTag(hid, tag.itemName, uidHex);
             android.os.Handler h = new android.os.Handler(ctx.getMainLooper());
-            if (id != null) {
+            if (ItemsStore.DUPLICATE.equals(id)) {
+                h.post(() -> Toast.makeText(ctx, "Already on list",
+                        Toast.LENGTH_SHORT).show());
+            } else if (id != null) {
                 h.post(() -> Toast.makeText(ctx, "Added " + tag.itemName,
                         Toast.LENGTH_SHORT).show());
             } else {

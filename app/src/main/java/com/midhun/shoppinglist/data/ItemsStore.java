@@ -13,6 +13,14 @@ import java.util.Map;
 /** Writes to households/{hid}/items + the events audit rows. */
 public class ItemsStore {
 
+    /**
+     * 2026-12-19: sentinel returned by the add path when the item already
+     * exists. Distinct from null (a real failure) so the caller can tell
+     * "duplicate" from "couldn't save" without an extra query.
+     */
+    public static final String DUPLICATE = "__DUPLICATE__";
+
+
     /** Add a manual item; addedByName is denormalised so rows read without joins. */
     public static String add(String hid, String kind, String name, String note) {
         return addWithDue(hid, kind, name, note, null);
@@ -86,9 +94,9 @@ public class ItemsStore {
             String cleanName = name == null ? "" : name.trim();
             if (cleanName.isEmpty()) return null;
             if (nfcTagId != null) {
-                if (isTagPending(hid, nfcTagId)) return null;
+                if (isTagPending(hid, nfcTagId)) return DUPLICATE;
             }
-            if (isNamePending(hid, kind, cleanName)) return null;
+            if (isNamePending(hid, kind, cleanName)) return DUPLICATE;
             name = cleanName;
 
             Map<String, Object> m = new HashMap<>();
@@ -109,7 +117,10 @@ public class ItemsStore {
 
             DocumentReference ref = Repo.items(hid).document();
             Tasks.await(ref.set(m));
-            logEvent(hid, "item_added", ref.getId(), name);
+            // 2026-12-19: the audit event is fire-and-forget now. It's a second
+            // round-trip that the UI doesn't need to wait for — the Cloud
+            // Function triggers on the doc create whether or not we await it.
+            logEventAsync(hid, "item_added", ref.getId(), name);
             return ref.getId();
         } catch (Exception e) {
             // 2026-12-19: surface the swallowed failure — an add that silently
@@ -247,6 +258,24 @@ public class ItemsStore {
             if (name != null) e.put("name", name);
             e.put("createdAt", Timestamp.now());
             Tasks.await(Repo.events(hid).document().set(e));
+        } catch (Exception ignored) { }
+    }
+
+    /**
+     * 2026-12-19: same as logEvent but without blocking the caller. Used by the
+     * add path so the UI never waits for the audit row — the Cloud Function
+     * triggers on the doc create regardless of when the client's await returns.
+     * The caller must already be on a background thread (addInternal is).
+     */
+    public static void logEventAsync(String hid, String type, String itemId, String name) {
+        try {
+            Map<String, Object> e = new HashMap<>();
+            e.put("type", type);
+            e.put("actorUid", Repo.uid());
+            e.put("itemId", itemId);
+            if (name != null) e.put("name", name);
+            e.put("createdAt", Timestamp.now());
+            Repo.events(hid).document().set(e);   // no Tasks.await — fire and forget
         } catch (Exception ignored) { }
     }
 

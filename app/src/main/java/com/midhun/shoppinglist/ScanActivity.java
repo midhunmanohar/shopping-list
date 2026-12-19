@@ -131,6 +131,13 @@ public class ScanActivity extends AppCompatActivity {
                 return;
             }
             String id = ItemsStore.addFromTag(hid, tag.itemName, tag.uidHex);
+            if (ItemsStore.DUPLICATE.equals(id)) {
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "Already on list", Toast.LENGTH_SHORT).show();
+                    finish();
+                });
+                return;
+            }
             if (id != null) {
                 TagsStore.touch(hid, tag.id);
                 android.content.Intent i = new android.content.Intent(this, MainActivity.class);

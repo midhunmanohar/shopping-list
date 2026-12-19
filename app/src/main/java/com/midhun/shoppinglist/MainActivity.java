@@ -83,6 +83,51 @@ public class MainActivity extends AppCompatActivity {
                 startActivity(new android.content.Intent(this, SettingsActivity.class)));
 
         showTab(0);
+
+        // 2026-12-19: self-update check on launch (off the UI thread — it does
+        // a blocking Firestore read). If a newer version is published we show
+        // an "Update" dialog; tapping it opens the APK URL in the browser and
+        // Android's installer updates over this install.
+        maybeOfferUpdate();
+    }
+
+    /** Fire-and-forget update check; never blocks or breaks the list. */
+    private void maybeOfferUpdate() {
+        final int current = BuildConfig.VERSION_CODE;
+        new Thread(() -> {
+            final com.midhun.shoppinglist.data.UpdateChecker.Info info =
+                    com.midhun.shoppinglist.data.UpdateChecker.check(current);
+            if (info == null) return;
+            runOnUiThread(() -> showUpdateDialog(info));
+        }).start();
+    }
+
+    private void showUpdateDialog(com.midhun.shoppinglist.data.UpdateChecker.Info info) {
+        if (isFinishing()) return;
+        String title = "Update available";
+        StringBuilder msg = new StringBuilder();
+        msg.append("Shopping List ").append(info.versionName == null ? "" : info.versionName)
+           .append(" is available.\n\n");
+        if (info.notes != null && !info.notes.trim().isEmpty()) {
+            msg.append(info.notes.trim()).append("\n\n");
+        }
+        msg.append("Tap Update to download and install.");
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(msg.toString())
+                .setPositiveButton("Update", (d, w) -> openApkUrl(info.apkUrl))
+                .setNegativeButton("Later", null)
+                .show();
+    }
+
+    /** Open the APK download URL — the system browser hands it to the installer. */
+    private void openApkUrl(String url) {
+        try {
+            startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse(url)));
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not open the download link", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private String lastCleanupDay = null;

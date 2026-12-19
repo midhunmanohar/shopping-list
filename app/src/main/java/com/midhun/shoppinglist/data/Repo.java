@@ -63,6 +63,11 @@ public class Repo {
         return db.collection("devices").document(uid).collection("tokens");
     }
 
+    /** Self-update config doc: config/app (read by every client on launch). */
+    public static DocumentReference appConfig() {
+        return db.collection("config").document("app");
+    }
+
     /** The household this user belongs to, read from households/{hid}/members/{uid}… */
     public static Task<QuerySnapshot> findHouseholdByInvite(String code) {
         return households().whereEqualTo("inviteCode", code).limit(1).get();

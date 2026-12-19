@@ -64,8 +64,44 @@ public class SettingsActivity extends AppCompatActivity {
         addRow("Notifications",
                 Notifications.hasPermission(this) ? "On — tap to manage" : "Off — tap to turn on",
                 v -> openNotificationSettings());
+        // Update check (manual — the launch check is automatic)
+        addRow("Check for updates", "Version " + BuildConfig.VERSION_NAME,
+                v -> checkForUpdate());
         // Sign out
         addRow("Sign out", "Sign out of this phone", v -> confirmSignOut());
+    }
+
+    /** Manual update check from Settings (same path as the launch check). */
+    private void checkForUpdate() {
+        final int current = BuildConfig.VERSION_CODE;
+        Toast.makeText(this, "Checking…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final com.midhun.shoppinglist.data.UpdateChecker.Info info =
+                    com.midhun.shoppinglist.data.UpdateChecker.check(current);
+            runOnUiThread(() -> {
+                if (info == null) {
+                    Toast.makeText(this, "You're on the latest version",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                new AlertDialog.Builder(this)
+                        .setTitle("Update available")
+                        .setMessage("Shopping List "
+                                + (info.versionName == null ? "" : info.versionName)
+                                + " is available. Download and install it?")
+                        .setPositiveButton("Update", (d, w) -> {
+                            try {
+                                startActivity(new Intent(Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(info.apkUrl)));
+                            } catch (Exception e) {
+                                Toast.makeText(this, "Could not open the download link",
+                                        Toast.LENGTH_SHORT).show();
+                            }
+                        })
+                        .setNegativeButton("Later", null)
+                        .show();
+            });
+        }).start();
     }
 
     private void openNotificationSettings() {

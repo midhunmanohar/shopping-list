@@ -34,3 +34,6 @@ firestore-debug.log
 *.log
 .DS_Store
 *.tmp
+
+# Build artifacts — APKs are attached to GitHub Releases, not committed
+*.apk

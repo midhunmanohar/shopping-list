@@ -130,6 +130,15 @@ service cloud.firestore {
       }
     }
 
+    // ---------- app config (self-update) ----------
+    // Read by every client on launch; written by the admin (the release process
+    // runs the CLI as the owner, which bypasses rules — the rule below just
+    // stops a random signed-in user from rewriting the update URL).
+    match /config/{docId} {
+      allow read: if isSignedIn();
+      allow write: if false;   // only the console / Admin SDK writes this
+    }
+
     // ---------- device FCM tokens ----------
     // Owner-only. The Cloud Function reads these with admin privileges.
     match /devices/{uid_}/tokens/{tokenId} {

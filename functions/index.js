@@ -46,6 +46,14 @@ async function allTokensForHousehold(hid) {
   for (const uid of uids) {
     const snap = await db.collection(`devices/${uid}/tokens`).get();
     for (const t of snap.docs) {
+      // 2026-12-20: muted=true on a token doc silences that device (test
+      // runs without disturbing the partner's phone). Flip it back to
+      // false/remove the field to resume. Set via the Firestore REST API —
+      // no app build needed.
+      if (t.get("muted") === true) {
+        logger.info(`token ${uid}/${t.id} is muted — skipped`);
+        continue;
+      }
       const fcmToken = t.get("fcmToken") || t.id;
       if (fcmToken) {
         tokens.push(fcmToken);
@@ -113,6 +121,32 @@ function notificationForEvent(event, actorName) {
         body: `${actorName} removed ${name}`,
         data: { type, itemId: event.itemId || "" },
       };
+    // 2026-12-20: recipe adds send ONE notification for the whole dish.
+    // The N ingredient item_added events are written with silent:true so
+    // they never push (see below) — this is the single push the household
+    // sees. Count is carried in event.count so the body can say how many.
+    case "recipe_added": {
+      const n = Number(event.count) || 0;
+      return {
+        title: "Shopping List",
+        body: n > 0
+          ? `${actorName} added recipe ${name} (${n} ingredient${n === 1 ? "" : "s"})`
+          : `${actorName} added recipe ${name}`,
+        data: { type, itemId: event.itemId || "", recipeName: name },
+      };
+    }
+    // 2026-12-20: deleting a whole recipe sends ONE notification, not one per
+    // ingredient. The per-row item_deleted events are written with silent:true.
+    case "recipe_deleted": {
+      const n = Number(event.count) || 0;
+      return {
+        title: "Shopping List",
+        body: n > 0
+          ? `${actorName} removed recipe ${name} (${n} ingredient${n === 1 ? "" : "s"})`
+          : `${actorName} removed recipe ${name}`,
+        data: { type, itemId: event.itemId || "", recipeName: name },
+      };
+    }
     default:
       return {
         title: "Shopping List",
@@ -140,6 +174,14 @@ export const notifyOnEvent = onDocumentCreated(
     const type = data.type || "";
     if (SILENT_EVENTS.has(type)) {
       logger.info(`event ${eventId} (${type}) is silent — no push`);
+      return;
+    }
+    // 2026-12-20: per-event silence. Recipe ingredients are written with
+    // silent:true (one recipe_added event carries the single push), and
+    // test runs can set it too. The audit row is still written — only the
+    // FCM fan-out is skipped.
+    if (data.silent === true) {
+      logger.info(`event ${eventId} (${type}) has silent:true — no push`);
       return;
     }
 

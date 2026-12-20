@@ -27,15 +27,35 @@
     <EditText
         android:id="@+id/input_name"
         android:layout_width="match_parent"
-        android:layout_height="@dimen/height_field_lg"
+        android:layout_height="wrap_content"
+        android:minHeight="@dimen/height_field_lg"
         android:background="@drawable/bg_field"
         android:paddingHorizontal="14dp"
+        android:paddingVertical="10dp"
         android:textSize="@dimen/sp_item"
         android:textStyle="bold"
         android:textColor="@color/text_primary"
         android:hint="Item name"
         android:inputType="textCapSentences"
         android:imeOptions="actionDone"/>
+
+    <!-- 2026-12-20 (v1.4): quick-add pills. Last ~10 distinct names the
+         household added; one tap prefills the input. Populated in code,
+         hidden when the ring is empty. -->
+    <HorizontalScrollView
+        android:id="@+id/recent_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/recent_row"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"/>
+    </HorizontalScrollView>
 
     <LinearLayout
         android:id="@+id/segment"
@@ -70,6 +90,20 @@
             android:textStyle="bold"
             android:textColor="@color/text_section"
             android:text="Reminder"/>
+
+        <!-- 2026-12-20 (v1.4): recipe mode — dish name or pasted recipe →
+             Gemini → ingredient rows. Hidden on the Reminder tab. -->
+        <TextView
+            android:id="@+id/seg_recipe"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:paddingVertical="9dp"
+            android:textSize="12.5sp"
+            android:textStyle="bold"
+            android:textColor="@color/text_section"
+            android:text="Recipe"/>
     </LinearLayout>
 
     <TextView

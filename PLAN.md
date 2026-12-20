@@ -502,3 +502,149 @@ APK and runs `firebase deploy` for rules/functions — the app never talks to it
 The EC2 box `13.232.226.194` was **unreachable from the laptop** (port 22 timed out)
 when this decision was made — which independently supports removing it from the
 runtime path. Not a blocker: Firebase needs nothing from EC2.
+
+---
+
+## 14. v1.4 — AI recipes, quick-add pills, quiet testing (planned 2026-12-20)
+
+**Status: SPEC — not built.** Owner's decisions closed 2026-12-20 (see §14.8).
+Everything below is what gets built for the next release.
+
+### 14.1 The seven items
+
+1. **Quick-add pills** in the add sheet — last ~10 distinct item names as
+   tappable chips; one tap prefills the field. Source of truth = a local
+   `SharedPreferences` ring (`recent_names`), appended on every successful add.
+   No schema change, no Firestore read.
+2. **Recipe segment** — a third segment in the existing `segment` control:
+   `Shopping | Reminder | Recipe`. Recipe is **only available on the Shopping
+   tab** (reminders have no recipe form).
+3. **Large scrollable recipe input** — in Recipe mode the input becomes a
+   ~180 dp multi-line editor (`minLines=6`, `maxLines=6`, internal vertical
+   scroll, `gravity=top|start`, Enter = newline, no `actionDone`). Large enough
+   for a pasted recipe, scrolls inside the box so the Add button stays reachable.
+4. **Gemini parse — dish name OR pasted recipe** → `{recipeName, ingredients[]}`.
+   Indian-cuisine assumption in the system prompt. This is the ONLY way recipe
+   ingredients enter the DB (no manual ingredient entry).
+5. **Recipe section** — a new headline between `PENDING` and `ORDERED`, one
+   collapsible group per recipe (`recipeName`).
+6. **Recipe-name pill** on every ingredient row (reuses `item_pill`, same as
+   `DUE`); survives into ORDERED. `source="recipe"`, `recipeId`, `recipeName`.
+   **One-way cascade**: ordering a recipe ingredient also orders the pending
+   twin by normalised name; ordering the pending twin does NOT touch the recipe.
+7. **`onResume` update check** (guarded once/day) — the launch-only check missed
+   releases when the app sat in the background for days.
+
+### 14.2 Data model additions (items)
+
+```
+items/{id}
+  recipeId    "2026-12-20-chole-bhature"   // grouping key; null for normal items
+  recipeName  "Chole Bhature"              // the visible pill / section header
+  source      "manual" | "nfc" | "recipe"
+```
+
+Recipe rows **bypass the pending-name duplicate gate** — a recipe ingredient may
+duplicate a standalone pending item (they are different lists, Midhun 2026-12-20).
+They still go through the tag-id gate where relevant.
+
+### 14.3 Recipe section rendering
+
+`renderList()` gains a third bucket. Order on the Shopping tab:
+
+```
+Pending · N
+Ordered · M   (collapsible, as today)
+Chole Bhature · 8   (collapsible per recipeId, between Pending and Ordered)
+```
+
+Collapse state per recipe in prefs `recipe_open_<recipeId>` (default collapsed,
+mirrors `history_open_<kind>`). An empty group (all ingredients ordered) is
+hidden. Next-day cleanup already deletes `ordered` rows — recipe rows ride along.
+
+### 14.4 The Gemini contract
+
+One call, one response shape, for both inputs:
+
+- *system*: "Assume Indian home cooking. Use Indian ingredient names and
+  household units (g, kg, tbsp, tsp, cups, pieces). If the input is a dish name,
+  produce the standard Indian recipe's ingredients. If it is recipe text,
+  extract its ingredients as-is."
+- *input*: the single text field contents (dish name, or pasted recipe text)
+- *output*: `{ recipeName: string, ingredients: [{ name: string, qty?: string }] }`
+
+Normal adds also use Gemini for **normalisation/dedupe** ("maggi"→"Maggie",
+"curd"/"yogurt") so `isNamePending` catches variants; **fallback to the current
+exact-string gate if the call fails** — adding must never break on a network error.
+
+### 14.5 Notifications — one push per recipe (ALREADY LIVE, 2026-12-20)
+
+Deployed to `functions/index.js` today and verified in logs:
+
+- `recipe_added` event → **one** FCM: `"<Actor> added recipe <Name> (N ingredients)"`
+- each ingredient's `item_added` event is written with **`silent: true`** →
+  the audit row lands but `notifyOnEvent` skips the fan-out.
+
+**App-side contract for the recipe write path (to implement):**
+1. write N items (`recipeId`, `recipeName`, `source="recipe"`, `status=pending`)
+2. for each, `logEventAsync(..., "item_added", id, name, silent=true)` ← **silent flag**
+3. write ONE `recipe_added` event with `name=recipeName`, `count=N`
+4. one lettered push reaches both phones.
+
+### 14.6 Quiet testing (ALREADY LIVE, 2026-12-20)
+
+Mechanism: `muted: true` on a `devices/{uid}/tokens/{id}` doc → the Cloud
+Function's `allTokensForHousehold()` skips that token. **No app change needed.**
+
+- Malavika's single token is **muted right now** (`ca2raA4s…`, verified:
+  log shows `token … is muted — skipped`, delivery `1/3`).
+- Backup of the token doc: `/tmp/malavika_token_backup.json`
+  (source of truth also in the Firestore backup below).
+- **UN-MUTE when testing ends**: PATCH `muted: false` (or delete the field) on
+  `devices/Pgq5fqUOhLgLyEAADzN1xv7QIO13/tokens/ca2raA4sRJmrV-ahiPo6I_:APA91b…`
+  — the token string is in `/tmp/malavika_token_backup.json`.
+
+### 14.7 Firestore backup taken 2026-12-20 21:00 IST
+
+`/home/midhun/backups/shopping-list-backup-2026-12-20.json` — items (6), members (2),
+tags (1), events (42), device tokens (3+1). Midhun: do not remove existing items.
+
+### 14.8 Decisions closed 2026-12-20
+
+| # | Decision | Answer |
+|---|---|---|
+| 1 | Quick-add pills | **in this release** (was parked) |
+| 2 | Recipe vs item input | **explicit 3rd segment**, no auto-detect by Gemini |
+| 3 | Recipe input modes | **both** — dish name → generate, or paste text → extract |
+| 4 | Cuisine | **Indian only** |
+| 5 | Recipe ingredient entry | **Gemini-parsed only**, no manual ingredient add |
+| 6 | Recipe dedupe vs pending | **allowed** (different list) — bypass the name gate |
+| 7 | Cascade | **one-way**: recipe → pending twin; never pending → recipe |
+| 8 | Recipe notification | **one push per recipe**, ingredients silent |
+| 9 | Recipe input box | **large, scrollable multi-line** (~180dp, 6 lines) |
+| 10 | Play Store / ads | **dropped** (out of scope) |
+| 11 | Recipe tag on rows | **`<Recipe Name>` pill**, kept when ordered |
+
+### 14.9 Update-check finding (2026-12-20)
+
+"Wife's phone didn't get the v1.3 update prompt" — **not a bug**.
+`UpdateChecker` first exists in **v1.2** (`git ls-tree v1.1` → 0 matches; the class
+was added in commit `9f02ca8`). Her install was v1.0 (versionCode 2, from the
+12-19 signing session, no v1.0 tag/release), which has no update code at all —
+manual download was the only path. Chain is intact from v1.2 onward.
+
+Separate real gap fixed in this release: `maybeOfferUpdate()` only runs in
+`onCreate()`; add the same check to `onResume()` (once per day) so a release
+published while the app sits backgrounded still prompts.
+
+### 14.10 Build order
+
+1. `onResume` update check (self-contained, 10 min)
+2. Quick-add pills (prefs ring + chips under the input)
+3. Gemini layer — `firebase-ai` dep + AI Logic enabled in console + one prompt
+   helper (normalise; dish/recipe → ingredients; fallback on failure)
+4. Recipe model + 3rd segment + large input + write path (silent events + one
+   `recipe_added`)
+5. Recipe section + pill + one-way cascade + both-direction tests
+6. Bump to 1.4 / versionCode 6, release via `./release.sh`
+7. **Un-mute Malavika's token after verification.**

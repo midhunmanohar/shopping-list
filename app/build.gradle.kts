@@ -27,8 +27,15 @@ android {
         applicationId = "com.midhun.shoppinglist"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.3"
+        versionCode = 8
+        versionName = "1.6"
+
+        // 2026-12-20 (v1.4): Gemini key baked into BuildConfig. Read from the
+        // untracked .gemini-key in the project root (copied from the OpenWA
+        // key, not committed — see .gitignore).
+        val geminiKeyFile = rootProject.file(".gemini-key")
+        val geminiKey = if (geminiKeyFile.exists()) geminiKeyFile.readText().trim() else ""
+        buildConfigField("String", "GEMINI_API_KEY", "\"$geminiKey\"")
     }
 
     signingConfigs {

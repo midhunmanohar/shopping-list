@@ -38,8 +38,9 @@
             android:text="⚙"/>
     </LinearLayout>
 
-    <!-- search field -->
-    <TextView
+    <!-- search field — 2026-12-20 (v1.6): was a dead TextView; now a real
+         EditText filtered by a TextWatcher in MainActivity. -->
+    <EditText
         android:id="@+id/search"
         android:layout_width="0dp"
         android:layout_height="@dimen/height_field"
@@ -49,8 +50,14 @@
         android:gravity="center_vertical"
         android:paddingHorizontal="14dp"
         android:textSize="13sp"
-        android:textColor="#A08F79"
-        android:text="⌕  Search list…"
+        android:textColor="@color/text_primary"
+        android:textColorHint="#A08F79"
+        android:inputType="text"
+        android:imeOptions="actionSearch"
+        android:singleLine="true"
+        android:focusable="true"
+        android:focusableInTouchMode="true"
+        android:hint="⌕  Search list…"
         app:layout_constraintTop_toBottomOf="@id/header"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent"/>

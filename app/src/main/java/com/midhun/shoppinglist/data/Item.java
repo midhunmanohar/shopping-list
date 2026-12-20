@@ -14,8 +14,11 @@ public class Item {
     public Timestamp addedAt;
     public String orderedBy;
     public Timestamp orderedAt;
-    public String source;        // "manual" | "nfc"
+    public String source;        // "manual" | "nfc" | "recipe"
     public String nfcTagId;
+    // 2026-12-20 (v1.4): recipe rows — grouping key + the visible tag.
+    public String recipeId;
+    public String recipeName;
     public long sortOrder;
     public Timestamp dueAt;
     public Timestamp notifiedAt;

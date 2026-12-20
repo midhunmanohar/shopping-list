@@ -1,21 +1,74 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Warm Paper: amber basket on cream. Simple vector, no bundled art. -->
+<!-- App icon (2026-12-20): kirana storefront — striped scalloped awning,
+     doorway, two windows. Deep plum (#60407F) with light-plum stripes
+     (#C3A9DE) so the awning reads on the cream launcher background.
+     Adaptive-icon foreground, 108dp viewport, art inside the 66dp safe
+     zone AND centred on the 54,54 viewport centre (v1 was 10dp low). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- shop body -->
     <path
-        android:fillColor="#C9803A"
-        android:pathData="M40,44 L68,44 L64,72 L44,72 Z"/>
+        android:fillColor="#60407F"
+        android:pathData="M30,46 L78,46 Q81,46 81,49 L81,74 L30,74 L30,49 Q30,46 33,46 Z"/>
+
+    <!-- awning base band (dark plum) -->
     <path
-        android:strokeColor="#C9803A"
-        android:strokeWidth="3"
-        android:fillColor="#00000000"
-        android:pathData="M45,44 C45,32 63,32 63,44"/>
+        android:fillColor="#442A5E"
+        android:pathData="M28,34 L80,34 L80,46 L28,46 Z"/>
+
+    <!-- light-plum stripes so the awning stays visible on cream -->
     <path
-        android:strokeColor="#FFFDF8"
-        android:strokeWidth="2"
-        android:fillColor="#00000000"
-        android:pathData="M48,52 L60,52 M48,59 L60,59 M48,66 L60,66"/>
+        android:fillColor="#C3A9DE"
+        android:pathData="M28,34 L38.4,34 L38.4,45 L28,45 Z"/>
+    <path
+        android:fillColor="#C3A9DE"
+        android:pathData="M49.2,34 L59.6,34 L59.6,45 L49.2,45 Z"/>
+    <path
+        android:fillColor="#C3A9DE"
+        android:pathData="M70.4,34 L80,34 L80,45 L70.4,45 Z"/>
+
+    <!-- scalloped valance (dark plum) -->
+    <path
+        android:fillColor="#442A5E"
+        android:pathData="M28,45 L38.4,45 Q38.4,52 33.2,52 Q28,52 28,45 Z"/>
+    <path
+        android:fillColor="#442A5E"
+        android:pathData="M38.4,45 L48.8,45 Q48.8,52 43.6,52 Q38.4,52 38.4,45 Z"/>
+    <path
+        android:fillColor="#442A5E"
+        android:pathData="M48.8,45 L59.6,45 Q59.6,52 54.2,52 Q48.8,52 48.8,45 Z"/>
+    <path
+        android:fillColor="#442A5E"
+        android:pathData="M59.6,45 L70.4,45 Q70.4,52 65,52 Q59.6,52 59.6,45 Z"/>
+    <path
+        android:fillColor="#442A5E"
+        android:pathData="M70.4,45 L80,45 Q80,52 75.2,52 Q70.4,52 70.4,45 Z"/>
+
+    <!-- light-plum scallops under the light stripes -->
+    <path
+        android:fillColor="#C3A9DE"
+        android:pathData="M28,45 L38.4,45 Q38.4,51 33.2,51 Q28,51 28,45 Z"/>
+    <path
+        android:fillColor="#C3A9DE"
+        android:pathData="M49.2,45 L59.6,45 Q59.6,51 54.4,51 Q49.2,51 49.2,45 Z"/>
+    <path
+        android:fillColor="#C3A9DE"
+        android:pathData="M70.4,45 L80,45 Q80,51 75.2,51 Q70.4,51 70.4,45 Z"/>
+
+    <!-- doorway (cream) -->
+    <path
+        android:fillColor="#FFFDF8"
+        android:pathData="M48,54 L62,54 L62,74 L48,74 Z"/>
+
+    <!-- windows -->
+    <path
+        android:fillColor="#E4DBEE"
+        android:pathData="M35,52 L44,52 L44,62 L35,62 Z"/>
+    <path
+        android:fillColor="#E4DBEE"
+        android:pathData="M66,52 L75,52 L75,62 L66,62 Z"/>
 </vector>

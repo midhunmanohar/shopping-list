@@ -59,6 +59,11 @@ public class Repo {
         return household(hid).collection("events");
     }
 
+    /** 2026-12-20 (v1.5): one doc per recipeId — cooking steps. */
+    public static CollectionReference recipes(String hid) {
+        return household(hid).collection("recipes");
+    }
+
     public static CollectionReference tokens(String uid) {
         return db.collection("devices").document(uid).collection("tokens");
     }

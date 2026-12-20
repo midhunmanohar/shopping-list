@@ -92,6 +92,16 @@ service cloud.firestore {
         allow delete: if isAdmin(hid) || mid == uid();
       }
 
+      // ---------- recipes (methods) ----------
+      // 2026-12-20 (v1.5): one doc per recipeId holding the cooking steps.
+      // Read by members; written by any member who adds the recipe.
+      match /recipes/{recipeId} {
+        allow read: if isMember(hid);
+        allow create: if isMember(hid) && request.resource.data.addedBy == uid();
+        allow update: if isMember(hid);
+        allow delete: if isMember(hid);
+      }
+
       // ---------- items ----------
       match /items/{itemId} {
         allow read: if isMember(hid);

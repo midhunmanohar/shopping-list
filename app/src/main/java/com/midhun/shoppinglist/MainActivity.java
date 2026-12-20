@@ -23,11 +23,13 @@ import com.google.firebase.firestore.QueryDocumentSnapshot;
 import com.midhun.shoppinglist.data.HouseholdStore;
 import com.midhun.shoppinglist.data.Item;
 import com.midhun.shoppinglist.data.ItemsStore;
+import com.midhun.shoppinglist.data.RecentNames;
 import com.midhun.shoppinglist.data.TagsStore;
 import com.midhun.shoppinglist.data.Repo;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Main screen: Shopping / Reminders / Scan / Admin tabs.
@@ -47,7 +49,11 @@ public class MainActivity extends AppCompatActivity {
 
     private LinearLayout listContainer;
     private LinearLayout tabbar;
-    private TextView screenTitle, navAction, fab, search;
+    private TextView screenTitle, navAction, fab;
+    // 2026-12-20 (v1.6): real EditText now — was a dead TextView.
+    private EditText search;
+    /** Current search query (blank = no filter). */
+    private String searchQuery = "";
 
     private ListenerRegistration listener;
 
@@ -76,6 +82,17 @@ public class MainActivity extends AppCompatActivity {
         navAction = findViewById(R.id.nav_action);
         fab = findViewById(R.id.fab);
         search = findViewById(R.id.search);
+
+        // 2026-12-20 (v1.6): live search filter. Types → re-render the list
+        // from the last snapshot (no Firestore round-trip).
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) { }
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) { }
+            @Override public void afterTextChanged(android.text.Editable e) {
+                searchQuery = e == null ? "" : e.toString().trim();
+                rerenderItems();
+            }
+        });
 
         buildTabbar();
         fab.setOnClickListener(v -> openAddSheet());
@@ -131,6 +148,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private String lastCleanupDay = null;
+    private String lastUpdateCheckDay = null;
 
     /**
      * 2026-12-18: ordered/done items clear the next calendar day. Runs on
@@ -152,6 +170,13 @@ public class MainActivity extends AppCompatActivity {
                         Toast.LENGTH_SHORT).show());
             }
         }).start();
+        // 2026-12-20: the launch check only runs in onCreate(), so an app that
+        // sits in the background for days never sees a new release. Re-check
+        // on resume, once per day (same guard shape as the cleanup above).
+        if (!today.equals(lastUpdateCheckDay)) {
+            lastUpdateCheckDay = today;
+            maybeOfferUpdate();
+        }
     }
 
     private void applyInsets() {
@@ -212,8 +237,16 @@ public class MainActivity extends AppCompatActivity {
         if (listener != null) { listener.remove(); listener = null; }
         listContainer.removeAllViews();
 
+        // 2026-12-20 (v1.6): the search filter only applies to Shopping —
+        // clear it when leaving so returning doesn't show a stale filter.
+        if (idx != 0 && !searchQuery.isEmpty()) {
+            searchQuery = "";
+            search.setText("");
+        }
+        if (idx != 0) search.clearFocus();
+
         if (idx == 0) {
-            screenTitle.setText("Shopping");
+            screenTitle.setText("Our List");
             search.setVisibility(View.VISIBLE);
             fab.setVisibility(View.VISIBLE);
             listenItems("shopping");
@@ -587,23 +620,91 @@ public class MainActivity extends AppCompatActivity {
      * Phase 5: the Ordered/Done section is collapsible — tap the header to
      * expand/collapse. State remembered per kind in prefs (default collapsed
      * so the glance test stays "what do I still need to buy").
+     *
+     * 2026-12-20 (v1.4): a third section sits between Pending and Ordered —
+     * one collapsible group per recipe. Recipe rows are identified by
+     * recipeId; the standalone Pending list excludes them so a dish never
+     * mixes into the plain list.
      */
     private void renderList(String kind, List<Item> pending, List<Item> done) {
         listContainer.removeAllViews();
+        lastKind = kind;
+        lastPending = pending;
+        lastDone = done;
         boolean reminder = "reminder".equals(kind);
 
-        addSection("Pending · " + pending.size());
-        if (pending.isEmpty()) addEmpty(reminder ? "No reminders yet." : "Nothing to buy.");
-        for (Item it : pending) addRow(it, false);
+        // 2026-12-20 (v1.6): search filter. Match on the item name (case-
+        // insensitive substring) — a recipe group stays if ANY of its
+        // ingredients match, and the recipe name itself also matches.
+        final String q = searchQuery == null ? "" : searchQuery.trim().toLowerCase();
+        if (!q.isEmpty()) {
+            List<Item> fp = new ArrayList<>();
+            List<Item> fd = new ArrayList<>();
+            for (Item it : pending) if (matches(it, q)) fp.add(it);
+            for (Item it : done) if (matches(it, q)) fd.add(it);
+            pending = fp;
+            done = fd;
+        }
+
+        // Split recipe rows out of the plain pending list.
+        List<Item> plainPending = new ArrayList<>();
+        java.util.LinkedHashMap<String, List<Item>> recipeGroups =
+                new java.util.LinkedHashMap<>();
+        java.util.HashMap<String, String> recipeNames = new java.util.HashMap<>();
+        for (Item it : pending) {
+            if (it.recipeId != null && !it.recipeId.isEmpty()) {
+                List<Item> g = recipeGroups.get(it.recipeId);
+                if (g == null) {
+                    g = new ArrayList<>();
+                    recipeGroups.put(it.recipeId, g);
+                    recipeNames.put(it.recipeId,
+                            it.recipeName == null || it.recipeName.isEmpty()
+                                    ? "Recipe" : it.recipeName);
+                }
+                g.add(it);
+            } else {
+                plainPending.add(it);
+            }
+        }
+
+        addSection("Pending · " + plainPending.size());
+        if (plainPending.isEmpty()) {
+            // 2026-12-20 (v1.6): with an active search, only say "no matches"
+            // when nothing matched anywhere — a recipe group may still be
+            // showing below. Without a search, the original hint text stays.
+            if (q.isEmpty()) addEmpty(reminder ? "No reminders yet." : "Nothing to buy.");
+            else if (recipeGroups.isEmpty() && done.isEmpty())
+                addEmpty("No matches for \"" + searchQuery + "\".");
+        }
+        for (Item it : plainPending) addRow(it, false);
+
+        // 2026-12-20 (v1.4): recipe groups — between Pending and Ordered.
+        for (String rid : recipeGroups.keySet()) {
+            List<Item> g = recipeGroups.get(rid);
+            String rname = recipeNames.get(rid);
+            boolean expanded = isRecipeExpanded(rid) || !q.isEmpty();
+            addRecipeHeader(rname, g.size(), expanded, rid, g);
+            if (expanded) {
+                for (Item it : g) addRow(it, false);
+            }
+        }
 
         if (!done.isEmpty()) {
-            boolean expanded = isHistoryExpanded(kind);
+            boolean expanded = isHistoryExpanded(kind) || !q.isEmpty();
             addHistoryHeader((reminder ? "Done · " : "Ordered · ") + done.size(),
                     expanded, kind, pending, done);
             if (expanded) {
                 for (Item it : done) addRow(it, true);
             }
         }
+    }
+
+    /** Does this item match the (already-lowercased) search query? */
+    private boolean matches(Item it, String q) {
+        if (it.name != null && it.name.toLowerCase().contains(q)) return true;
+        if (it.recipeName != null && it.recipeName.toLowerCase().contains(q)) return true;
+        if (it.note != null && it.note.toLowerCase().contains(q)) return true;
+        return false;
     }
 
     private android.content.SharedPreferences prefs() {
@@ -613,6 +714,169 @@ public class MainActivity extends AppCompatActivity {
 
     private boolean isHistoryExpanded(String kind) {
         return prefs().getBoolean("history_open_" + kind, false);
+    }
+
+    /** 2026-12-20 (v1.4): per-recipe collapse state (default collapsed). */
+    private boolean isRecipeExpanded(String recipeId) {
+        return prefs().getBoolean("recipe_open_" + recipeId, false);
+    }
+
+    /** A recipe group header — same visual language as the Ordered header. */
+    private void addRecipeHeader(String recipeName, int count, boolean expanded,
+                                 String recipeId, List<Item> group) {
+        // 2026-12-20 (v1.5): progress indicator — how many of the recipe's
+        // ingredients have been ordered ("5/18"). `group` is the PENDING rows
+        // only, so ordered = total - pending. Total is recovered from the
+        // whole recipe already loaded in lastPending+lastDone.
+        int pendingInGroup = group.size();
+        int total = countRecipeRows(recipeId);
+        int ordered = Math.max(0, total - pendingInGroup);
+        String progress = total > 0 ? "  ·  " + ordered + "/" + total : "";
+
+        TextView tv = new TextView(this);
+        tv.setText((expanded ? "▾ " : "▸ ") + recipeName + " · " + pendingInGroup
+                + progress + (expanded ? "" : "  ·  tap to open"));
+        tv.setTextSize(11);
+        tv.setTypeface(null, android.graphics.Typeface.BOLD);
+        tv.setTextColor(getColor(R.color.text_section));
+        tv.setAllCaps(true);
+        tv.setLetterSpacing(0.1f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(14);
+        lp.bottomMargin = dp(10);
+        lp.leftMargin = dp(4);
+        tv.setLayoutParams(lp);
+        tv.setOnClickListener(v -> {
+            prefs().edit().putBoolean("recipe_open_" + recipeId, !expanded).apply();
+            rerenderItems();
+        });
+        // 2026-12-20 (v1.5): long-press the header → recipe actions.
+        tv.setOnLongClickListener(v -> {
+            showRecipeActions(recipeName, recipeId, group);
+            return true;
+        });
+        listContainer.addView(tv);
+    }
+
+    /** Total rows (pending + ordered) belonging to one recipe. */
+    private int countRecipeRows(String recipeId) {
+        int n = 0;
+        if (lastPending != null) {
+            for (Item it : lastPending) {
+                if (recipeId.equals(it.recipeId)) n++;
+            }
+        }
+        if (lastDone != null) {
+            for (Item it : lastDone) {
+                if (recipeId.equals(it.recipeId)) n++;
+            }
+        }
+        return n;
+    }
+
+    /** All rows for a recipe, pending first then ordered — for the dialog. */
+    private List<Item> recipeRows(String recipeId) {
+        List<Item> out = new ArrayList<>();
+        if (lastPending != null) {
+            for (Item it : lastPending) {
+                if (recipeId.equals(it.recipeId)) out.add(it);
+            }
+        }
+        if (lastDone != null) {
+            for (Item it : lastDone) {
+                if (recipeId.equals(it.recipeId)) out.add(it);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 2026-12-20 (v1.5) — recipe view: long-press the recipe header to see
+     * the full ingredient list (name + qty + bought state), the numbered
+     * cooking steps (option 2), and to delete the whole recipe.
+     */
+    private void showRecipeActions(String recipeName, String recipeId,
+                                   List<Item> pendingGroup) {
+        final List<Item> rows = recipeRows(recipeId);
+        new Thread(() -> {
+            Map<String, Object> method = ItemsStore.recipeMethod(hid, recipeId);
+            runOnUiThread(() -> showRecipeDialog(recipeName, recipeId, rows, method));
+        }).start();
+    }
+
+    /** Build + show the recipe dialog once the method doc has loaded. */
+    private void showRecipeDialog(String recipeName, String recipeId, List<Item> rows,
+                                  Map<String, Object> method) {
+        StringBuilder sb = new StringBuilder();
+        int ordered = 0;
+        for (Item it : rows) {
+            if (it.isDone()) ordered++;
+            sb.append(it.isDone() ? "✓ " : "• ");
+            sb.append(it.name);
+            if (it.note != null && !it.note.trim().isEmpty()) {
+                sb.append("  —  ").append(it.note.trim());
+            }
+            sb.append('\n');
+        }
+        sb.append("\n").append(rows.size() - ordered).append(" of ").append(rows.size())
+                .append(" still to buy.");
+
+        // 2026-12-20 (v1.5): numbered cooking steps from recipes/{recipeId}.
+        if (method != null) {
+            Object stepsObj = method.get("steps");
+            if (stepsObj instanceof java.util.List) {
+                java.util.List<?> steps = (java.util.List<?>) stepsObj;
+                if (!steps.isEmpty()) {
+                    sb.append("\n\nMETHOD\n");
+                    for (int i = 0; i < steps.size(); i++) {
+                        sb.append(i + 1).append(". ").append(String.valueOf(steps.get(i)))
+                                .append('\n');
+                    }
+                }
+            }
+            Object serves = method.get("serves");
+            if (serves != null && !String.valueOf(serves).trim().isEmpty()) {
+                sb.append("\nServes: ").append(String.valueOf(serves).trim());
+            }
+        }
+
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(recipeName)
+                .setMessage(sb.toString().trim())
+                .setPositiveButton("Close", null)
+                .setNeutralButton("Delete recipe", (d, w) -> confirmDeleteRecipe(recipeName, recipeId, rows))
+                .show();
+    }
+
+    /** Confirm + delete every ingredient row of a recipe (cancelled plans). */
+    private void confirmDeleteRecipe(String recipeName, String recipeId, List<Item> rows) {
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Delete " + recipeName + "?")
+                .setMessage("Remove all " + rows.size()
+                        + " ingredient(s) of this recipe from the list?")
+                .setPositiveButton("Delete", (d, w) -> new Thread(() -> {
+                    int n = ItemsStore.deleteRecipe(hid, recipeId);
+                    runOnUiThread(() -> Toast.makeText(this,
+                            n > 0 ? "Deleted " + recipeName + " (" + n + " ingredients)"
+                                  : "Couldn't delete the recipe",
+                            Toast.LENGTH_SHORT).show());
+                }).start())
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /**
+     * Re-render the current tab from the last snapshot we received.
+     * 2026-12-20 (v1.4): needed because toggling a recipe group must
+     * re-render the *whole* list, not just the group.
+     */
+    private List<Item> lastPending;
+    private List<Item> lastDone;
+    private String lastKind;
+
+    private void rerenderItems() {
+        if (lastKind != null) renderList(lastKind, lastPending, lastDone);
     }
 
     /** Section header that toggles the Ordered/Done list. */
@@ -680,12 +944,26 @@ public class MainActivity extends AppCompatActivity {
             pill.setVisibility(View.VISIBLE);
             pill.setText("DUE");
         }
+        // 2026-12-20 (v1.4): recipe-name pill on ingredient rows — kept when
+        // the row moves to Ordered (done rows go through this same render).
+        if (it.recipeName != null && !it.recipeName.isEmpty()
+                && !(it.isReminder() && it.dueAt != null && !done)) {
+            pill.setVisibility(View.VISIBLE);
+            pill.setText(it.recipeName.toUpperCase(java.util.Locale.US));
+        }
 
         // tap checkbox (or row) -> complete
         View.OnClickListener complete = v -> {
             if (done) return;
             new Thread(() -> {
                 boolean ok = ItemsStore.complete(hid, it.id, it.kind);
+                // 2026-12-20 (v1.4): one-way cascade. Ordering a recipe
+                // ingredient also orders the matching standalone pending item
+                // (same name). Ordering the standalone item never touches a
+                // recipe row — see PLAN.md §14.8 #7.
+                if (ok && it.recipeId != null && !it.recipeId.isEmpty()) {
+                    ItemsStore.completePendingTwin(hid, it.name, it.id);
+                }
                 runOnUiThread(() -> {
                     if (!ok) Toast.makeText(this, "Could not update", Toast.LENGTH_SHORT).show();
                 });
@@ -715,9 +993,14 @@ public class MainActivity extends AppCompatActivity {
         String who = it.addedByName == null ? "someone" : it.addedByName;
         String when = it.addedAt == null ? "" : " · " + ago(it.addedAt.toDate().getTime());
         String nfc = "nfc".equals(it.source) ? " (NFC)" : "";
-        if (it.isPending()) return "added by " + who + nfc + when;
+        // 2026-12-20 (v1.4): recipe quantities ride in `note`. Show them
+        // first — "250 g · added by Midhun · 2m ago" — so the qty from the
+        // Gemini parse is actually visible on the row.
+        String qty = (it.note != null && !it.note.trim().isEmpty())
+                ? it.note.trim() + " · " : "";
+        if (it.isPending()) return qty + "added by " + who + nfc + when;
         String by = it.orderedBy == null ? "" : " by " + it.orderedBy;
-        return (it.isReminder() ? "done" : "ordered") + when + nfc;
+        return qty + (it.isReminder() ? "done" : "ordered") + when + nfc;
     }
 
     private String ago(long ms) {
@@ -736,16 +1019,43 @@ public class MainActivity extends AppCompatActivity {
         EditText inputName = sheet.findViewById(R.id.input_name);
         TextView segShop = sheet.findViewById(R.id.seg_shopping);
         TextView segRem = sheet.findViewById(R.id.seg_reminder);
+        TextView segRecipe = sheet.findViewById(R.id.seg_recipe);
         TextView btnAdd = sheet.findViewById(R.id.btn_add);
+        View recentScroll = sheet.findViewById(R.id.recent_scroll);
+        LinearLayout recentRow = sheet.findViewById(R.id.recent_row);
 
         final String[] kind = {reminderTab ? "reminder" : "shopping"};
+        // 2026-12-20 (v1.4): 3-way mode — "shopping" | "reminder" | "recipe".
+        final String[] mode = {reminderTab ? "reminder" : "shopping"};
         segShop.setBackgroundResource(reminderTab ? R.drawable.bg_segment : R.drawable.bg_segment_on);
         segRem.setBackgroundResource(reminderTab ? R.drawable.bg_segment_on : R.drawable.bg_segment);
         segShop.setTextColor(getColor(reminderTab ? R.color.text_section : R.color.accent));
         segRem.setTextColor(getColor(reminderTab ? R.color.accent : R.color.text_section));
+        // Recipes are a Shopping-tab concept (no due date, no reminder form).
+        segRecipe.setVisibility(reminderTab ? View.GONE : View.VISIBLE);
+        if (reminderTab) segShop.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        segRecipe.setBackgroundResource(R.drawable.bg_segment);
+        segRecipe.setTextColor(getColor(R.color.text_section));
 
-        segShop.setOnClickListener(v -> { kind[0] = "shopping"; syncSeg(segShop, segRem, true); });
-        segRem.setOnClickListener(v -> { kind[0] = "reminder"; syncSeg(segShop, segRem, false); });
+        segShop.setOnClickListener(v -> {
+            kind[0] = "shopping"; mode[0] = "shopping";
+            syncSeg3(segShop, segRem, segRecipe, 0);
+            syncRecipeInput(inputName, false);
+        });
+        segRem.setOnClickListener(v -> {
+            kind[0] = "reminder"; mode[0] = "reminder";
+            syncSeg3(segShop, segRem, segRecipe, 1);
+            syncRecipeInput(inputName, false);
+        });
+        segRecipe.setOnClickListener(v -> {
+            if (reminderTab) return;
+            kind[0] = "shopping"; mode[0] = "recipe";
+            syncSeg3(segShop, segRem, segRecipe, 2);
+            syncRecipeInput(inputName, true);
+        });
+
+        // 2026-12-20 (v1.4): quick-add pills — last N names, one tap prefills.
+        populateRecentPills(recentScroll, recentRow, inputName);
 
         androidx.appcompat.app.AlertDialog dlg =
                 new androidx.appcompat.app.AlertDialog.Builder(this)
@@ -755,13 +1065,24 @@ public class MainActivity extends AppCompatActivity {
         final long[] dueMs = {0L};
         btnAdd.setOnClickListener(v -> {
             String name = inputName.getText().toString().trim();
-            if (name.isEmpty()) { inputName.setError("Name required"); return; }
+            if (name.isEmpty()) {
+                inputName.setError("Name required");
+                return;
+            }
             final String k = kind[0];
             if ("reminder".equals(k) && dueMs[0] == 0L) {
                 pickDue(ms -> {
                     dueMs[0] = ms;
                     dlg.setMessage("Due " + prettyDue(ms));
                 });
+                return;
+            }
+            if ("recipe".equals(mode[0])) {
+                // 2026-12-20 (v1.4): recipe path — Gemini parses the field
+                // (dish name OR pasted recipe text) and writes N ingredient
+                // rows + ONE recipe_added notification. See PLAN.md §14.4/14.5.
+                dlg.dismiss();
+                startRecipeAdd(name);
                 return;
             }
 
@@ -788,11 +1109,111 @@ public class MainActivity extends AppCompatActivity {
                     runOnUiThread(() -> Toast.makeText(this,
                             "Couldn't save — check your connection",
                             Toast.LENGTH_SHORT).show());
+                } else {
+                    RecentNames.remember(MainActivity.this, name);
                 }
             }).start();
         });
 
         dlg.show();
+    }
+
+    /** 3-way segment highlight (2026-12-20, v1.4). */
+    private void syncSeg3(TextView shop, TextView rem, TextView recipe, int which) {
+        TextView[] all = {shop, rem, recipe};
+        for (int i = 0; i < all.length; i++) {
+            all[i].setBackgroundResource(i == which ? R.drawable.bg_segment_on : R.drawable.bg_segment);
+            all[i].setTextColor(getColor(i == which ? R.color.accent : R.color.text_section));
+        }
+    }
+
+    /**
+     * 2026-12-20 (v1.4): in Recipe mode the input is a large, scrollable
+     * multi-line editor (~6 lines, internal scroll) for a pasted recipe.
+     * Normal modes stay a single-line field.
+     */
+    private void syncRecipeInput(EditText input, boolean recipe) {
+        if (recipe) {
+            input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                    | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            input.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION);
+            input.setMinLines(6);
+            input.setMaxLines(6);
+            input.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
+            // 2026-12-20: do NOT call setVerticalScrollBarEnabled(true) here —
+            // this style has no scrollbar drawable, so View.onDrawScrollBars()
+            // NPEs on ScrollBarDrawable.mutate() (crash seen on device).
+            // A multi-line EditText already scrolls internally on its own.
+            input.setHint("Dish name or paste a recipe…");
+        } else {
+            input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                    | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+            input.setMinLines(1);
+            input.setMaxLines(1);
+            input.setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.START);
+            input.setHint("Item name");
+        }
+    }
+
+    /** 2026-12-20 (v1.4): render the quick-add chips from the local ring. */
+    private void populateRecentPills(View scroll, LinearLayout row, EditText input) {
+        row.removeAllViews();
+        java.util.List<String> names = RecentNames.load(this);
+        if (names.isEmpty()) {
+            scroll.setVisibility(View.GONE);
+            return;
+        }
+        scroll.setVisibility(View.VISIBLE);
+        for (String n : names) {
+            TextView chip = new TextView(this);
+            chip.setText(n);
+            chip.setTextSize(12);
+            chip.setTextColor(getColor(R.color.accent_text));
+            chip.setBackgroundResource(R.drawable.bg_pill);
+            chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = dp(8);
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(v -> {
+                input.setText(n);
+                input.setSelection(input.getText().length());
+            });
+            row.addView(chip);
+        }
+    }
+
+    /**
+     * 2026-12-20 (v1.4): recipe add path. Gemini parses the field (dish name
+     * OR pasted recipe text) → N ingredient rows + ONE recipe_added event.
+     * Runs off the UI thread; the sheet is already dismissed so the user sees
+     * an immediate toast, then the rows arrive via the snapshot listener.
+     */
+    private void startRecipeAdd(String text) {
+        Toast.makeText(this, "Asking Gemini for the ingredients…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            com.midhun.shoppinglist.data.GeminiClient.Recipe r =
+                    com.midhun.shoppinglist.data.GeminiClient.parseRecipe(text);
+            if (r == null) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "Couldn't read that recipe — try a dish name or paste the text",
+                        Toast.LENGTH_SHORT).show());
+                return;
+            }
+            java.util.List<String[]> rows = new ArrayList<>();
+            for (com.midhun.shoppinglist.data.GeminiClient.Ingredient ing : r.ingredients) {
+                rows.add(new String[]{ing.name, ing.qty == null ? "" : ing.qty});
+            }
+            // 2026-12-20 (v1.5): pass the cooking steps so they're stored with
+            // the recipe (recipes/{recipeId}) for the recipe view.
+            int n = ItemsStore.addRecipe(hid, r.name, rows, r.steps, r.serves);
+            runOnUiThread(() -> Toast.makeText(this,
+                    n > 0 ? "Added " + r.name + " (" + n + " ingredients)"
+                          : "Couldn't save the recipe — check your connection",
+                    Toast.LENGTH_SHORT).show());
+        }).start();
     }
 
     // ---------------- reminder due picker ----------------

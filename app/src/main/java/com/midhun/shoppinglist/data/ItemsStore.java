@@ -8,6 +8,7 @@ import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.QuerySnapshot;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Writes to households/{hid}/items + the events audit rows. */
@@ -38,6 +39,167 @@ public class ItemsStore {
     }
 
     /**
+     * 2026-12-20 (v1.4): write a whole recipe in one go.
+     *
+     *   N items   : source="recipe", recipeId + recipeName set, status=pending
+     *               each writes a SILENT item_added event (no push)
+     *   1 event   : recipe_added {name=recipeName, count=N} — the single push
+     *
+     * Recipe rows BYPASS the pending-name duplicate gate (Midhun 2026-12-20:
+     * a recipe ingredient may duplicate a standalone pending item — they are
+     * different lists). Returns the number of rows written, or -1 on failure.
+     */
+    public static int addRecipe(String hid, String recipeName, List<String[]> ingredients) {
+        return addRecipe(hid, recipeName, ingredients, null, null);
+    }
+
+    /**
+     * 2026-12-20 (v1.5): same as addRecipe but also stores the cooking method
+     * in `recipes/{recipeId}` — {recipeName, serves, ingredients[], steps[]}.
+     * One doc per recipe, read back when the user opens the recipe view.
+     */
+    public static int addRecipe(String hid, String recipeName, List<String[]> ingredients,
+                                List<String> steps, String serves) {
+        if (recipeName == null || recipeName.trim().isEmpty() || ingredients == null
+                || ingredients.isEmpty()) return -1;
+        try {
+            String rid = java.util.UUID.randomUUID().toString().substring(0, 8);
+            int written = 0;
+            String firstId = null;
+            for (String[] ing : ingredients) {
+                if (ing == null || ing.length == 0) continue;
+                String name = ing[0] == null ? "" : ing[0].trim();
+                String qty = ing.length > 1 && ing[1] != null ? ing[1].trim() : "";
+                if (name.isEmpty()) continue;
+
+                Map<String, Object> m = new HashMap<>();
+                m.put("kind", "shopping");
+                m.put("name", name);
+                m.put("note", qty);            // qty rides in note so the row shows it
+                m.put("status", "pending");
+                m.put("addedBy", Repo.uid());
+                m.put("addedByName", Repo.displayName());
+                m.put("addedAt", Timestamp.now());
+                m.put("source", "recipe");
+                m.put("recipeId", rid);
+                m.put("recipeName", recipeName.trim());
+                m.put("sortOrder", Timestamp.now().toDate().getTime());
+
+                DocumentReference ref = Repo.items(hid).document();
+                Tasks.await(ref.set(m));
+                if (firstId == null) firstId = ref.getId();
+                // silent: the whole recipe is announced by ONE recipe_added
+                // event below — per-ingredient pushes would spam the phones.
+                logEventSilent(hid, "item_added", ref.getId(), name);
+                written++;
+            }
+            if (written == 0) return -1;
+
+            // 2026-12-20 (v1.5): store the method so "View recipe" can show
+            // numbered cooking steps (option 2). Best-effort — a failed write
+            // must not lose the ingredient rows.
+            if (steps != null && !steps.isEmpty()) {
+                try {
+                    Map<String, Object> rm = new HashMap<>();
+                    rm.put("recipeName", recipeName.trim());
+                    rm.put("serves", serves == null ? "" : serves.trim());
+                    rm.put("steps", steps);
+                    rm.put("ingredients", ingredients.size());
+                    rm.put("addedBy", Repo.uid());
+                    rm.put("addedAt", Timestamp.now());
+                    Tasks.await(Repo.recipes(hid).document(rid).set(rm));
+                } catch (Exception e) {
+                    android.util.Log.w("ItemsStore", "recipe method write failed: " + rid, e);
+                }
+            }
+
+            Map<String, Object> e = new HashMap<>();
+            e.put("type", "recipe_added");
+            e.put("actorUid", Repo.uid());
+            e.put("itemId", firstId);
+            e.put("name", recipeName.trim());
+            e.put("count", written);
+            e.put("createdAt", Timestamp.now());
+            Tasks.await(Repo.events(hid).document().set(e));
+            return written;
+        } catch (Exception e) {
+            android.util.Log.e("ItemsStore", "addRecipe failed: hid=" + hid
+                    + " recipe=" + recipeName, e);
+            return -1;
+        }
+    }
+
+    /** 2026-12-20 (v1.5): read a recipe's stored method, or null. */
+    public static Map<String, Object> recipeMethod(String hid, String recipeId) {
+        try {
+            DocumentSnapshot d = Tasks.await(Repo.recipes(hid).document(recipeId).get());
+            return d.exists() ? d.getData() : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 2026-12-20 (v1.5): delete every row of a recipe (cancelled plans).
+     * Hard-deletes the item docs + the method doc.
+     *
+     * 2026-12-20 (later): the per-row item_deleted events are now SILENT —
+     * deleting a 14-ingredient recipe used to fire 14 pushes. One
+     * `recipe_deleted` event carries the single notification instead.
+     */
+    public static int deleteRecipe(String hid, String recipeId) {
+        if (recipeId == null || recipeId.isEmpty()) return 0;
+        int n = 0;
+        String rname = null;
+        try {
+            QuerySnapshot qs = Tasks.await(Repo.items(hid)
+                    .whereEqualTo("recipeId", recipeId).get());
+            for (DocumentSnapshot d : qs.getDocuments()) {
+                String name = d.getString("name");
+                if (rname == null) rname = d.getString("recipeName");
+                Tasks.await(Repo.items(hid).document(d.getId()).delete());
+                logEventSilent(hid, "item_deleted", d.getId(), name);
+                n++;
+            }
+            try {
+                Tasks.await(Repo.recipes(hid).document(recipeId).delete());
+            } catch (Exception ignored) { }
+
+            if (n > 0) {
+                Map<String, Object> e = new HashMap<>();
+                e.put("type", "recipe_deleted");
+                e.put("actorUid", Repo.uid());
+                e.put("itemId", recipeId);
+                e.put("name", rname == null || rname.trim().isEmpty()
+                        ? "recipe" : rname.trim());
+                e.put("count", n);
+                e.put("createdAt", Timestamp.now());
+                Tasks.await(Repo.events(hid).document().set(e));
+            }
+        } catch (Exception e) {
+            android.util.Log.e("ItemsStore", "deleteRecipe failed: " + recipeId, e);
+        }
+        return n;
+    }
+
+    /**
+     * 2026-12-20: audit event that never pushes. Used by the recipe write
+     * path — notifyOnEvent sees silent:true and skips the FCM fan-out.
+     */
+    public static void logEventSilent(String hid, String type, String itemId, String name) {
+        try {
+            Map<String, Object> e = new HashMap<>();
+            e.put("type", type);
+            e.put("actorUid", Repo.uid());
+            e.put("itemId", itemId);
+            if (name != null) e.put("name", name);
+            e.put("silent", true);
+            e.put("createdAt", Timestamp.now());
+            Repo.events(hid).document().set(e);
+        } catch (Exception ignored) { }
+    }
+
+    /**
      * Does a PENDING item with this name already exist for this kind?
      * 2026-12-19 (Midhun): "no duplicate avoiding setup, I was able to add
      * multiple duplicate which was not there in the debug version".
@@ -57,6 +219,10 @@ public class ItemsStore {
                     .get());
             for (DocumentSnapshot d : qs.getDocuments()) {
                 if (d.getBoolean("deleted") != null && d.getBoolean("deleted")) continue;
+                // 2026-12-20 (v1.4): recipe ingredient rows are their own list.
+                // A recipe "Onion" must NOT block a standalone "Onion" add.
+                String rid = d.getString("recipeId");
+                if (rid != null && !rid.isEmpty()) continue;
                 String n = d.getString("name");
                 if (n != null && n.trim().equalsIgnoreCase(needle)) return true;
             }
@@ -84,6 +250,52 @@ public class ItemsStore {
         }
     }
 
+    /**
+     * 2026-12-20 (v1.4): Gemini-backed duplicate check.
+     *
+     * The exact-string gate (isNamePending) misses spelling/name variants —
+     * "maggi" vs "Maggie", "curd" vs "yogurt". Ask Gemini for the canonical
+     * name, then compare the canonical name AND the pending list's names
+     * against it. Falls back to the exact-string gate on any failure, so a
+     * dead network can never let a duplicate through OR block a real add.
+     *
+     * Only called when the list is non-empty and the exact gate missed —
+     * that's the only case where a variant could exist. So a household with
+     * an empty list pays zero Gemini latency on an add.
+     */
+    public static boolean isNamePendingSmart(String hid, String kind, String name) {
+        if (isNamePending(hid, kind, name)) return true;
+        try {
+            QuerySnapshot qs = Tasks.await(Repo.items(hid)
+                    .whereEqualTo("kind", kind)
+                    .whereEqualTo("status", "pending")
+                    .limit(1).get());
+            if (qs.isEmpty()) return false;   // nothing pending → no variant to catch
+        } catch (Exception e) {
+            return false;
+        }
+        String canon = GeminiClient.normaliseName(name);
+        if (canon == null || canon.isEmpty()) return false;   // fallback already done
+        try {
+            QuerySnapshot qs = Tasks.await(Repo.items(hid)
+                    .whereEqualTo("kind", kind)
+                    .whereEqualTo("status", "pending")
+                    .get());
+            for (DocumentSnapshot d : qs.getDocuments()) {
+                if (d.getBoolean("deleted") != null && d.getBoolean("deleted")) continue;
+                // Recipe rows are a separate list — never block a standalone add.
+                String rid = d.getString("recipeId");
+                if (rid != null && !rid.isEmpty()) continue;
+                String n = d.getString("name");
+                if (n == null) continue;
+                if (n.trim().equalsIgnoreCase(canon.trim())) return true;
+            }
+            return false;
+        } catch (Exception e) {
+            return isNamePending(hid, kind, name);
+        }
+    }
+
     private static String addInternal(String hid, String kind, String name, String note,
                                       Timestamp dueAt, String source, String nfcTagId) {
         try {
@@ -96,7 +308,13 @@ public class ItemsStore {
             if (nfcTagId != null) {
                 if (isTagPending(hid, nfcTagId)) return DUPLICATE;
             }
-            if (isNamePending(hid, kind, cleanName)) return DUPLICATE;
+            // 2026-12-20 (v1.4): manual adds also go through Gemini
+            // normalisation (fallback = exact-string only, inside the helper).
+            if ("manual".equals(source)) {
+                if (isNamePendingSmart(hid, kind, cleanName)) return DUPLICATE;
+            } else if (isNamePending(hid, kind, cleanName)) {
+                return DUPLICATE;
+            }
             name = cleanName;
 
             Map<String, Object> m = new HashMap<>();
@@ -145,6 +363,52 @@ public class ItemsStore {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    /**
+     * 2026-12-20 (v1.4): one-way cascade when a RECIPE ingredient is ordered.
+     *
+     * Marks the standalone pending item with the same (case-insensitive) name
+     * as ordered too, so "Onion" doesn't linger after the recipe that needed
+     * it got bought. Only standalone rows are touched — other recipe rows are
+     * skipped (a dish's own ingredients are ordered one by one), and this is
+     * never called from the standalone path, so the cascade is one-way.
+     *
+     * Returns the number of twins marked ordered.
+     */
+    public static int completePendingTwin(String hid, String name, String excludeItemId) {
+        if (name == null) return 0;
+        String needle = name.trim();
+        if (needle.isEmpty()) return 0;
+        int n = 0;
+        try {
+            QuerySnapshot qs = Tasks.await(Repo.items(hid)
+                    .whereEqualTo("kind", "shopping")
+                    .whereEqualTo("status", "pending")
+                    .get());
+            for (DocumentSnapshot d : qs.getDocuments()) {
+                if (excludeItemId != null && excludeItemId.equals(d.getId())) continue;
+                if (d.getBoolean("deleted") != null && d.getBoolean("deleted")) continue;
+                // Skip other recipe rows — only standalone pending items cascade.
+                String rid = d.getString("recipeId");
+                if (rid != null && !rid.isEmpty()) continue;
+                String dn = d.getString("name");
+                if (dn == null || !dn.trim().equalsIgnoreCase(needle)) continue;
+                Map<String, Object> m = new HashMap<>();
+                m.put("status", "ordered");
+                m.put("orderedBy", Repo.uid());
+                m.put("orderedAt", Timestamp.now());
+                Tasks.await(Repo.items(hid).document(d.getId()).update(m));
+                // 2026-12-20: SILENT — the recipe ingredient's own item_ordered
+                // already produced the one push for this tap. A loud event
+                // here would double-notify for a single action.
+                logEventSilent(hid, "item_ordered", d.getId(), dn);
+                n++;
+            }
+        } catch (Exception e) {
+            android.util.Log.e("ItemsStore", "completePendingTwin failed: " + name, e);
+        }
+        return n;
     }
 
     /** Soft-delete via a flag the UI filters out; admin may hard-delete. */
@@ -304,6 +568,8 @@ public class ItemsStore {
         it.orderedAt = d.getTimestamp("orderedAt");
         it.source = d.getString("source");
         it.nfcTagId = d.getString("nfcTagId");
+        it.recipeId = d.getString("recipeId");
+        it.recipeName = d.getString("recipeName");
         it.dueAt = d.getTimestamp("dueAt");
         it.notifiedAt = d.getTimestamp("notifiedAt");
         Long so = d.getLong("sortOrder");

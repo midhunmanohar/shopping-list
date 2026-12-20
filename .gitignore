@@ -24,6 +24,8 @@ keystore.properties
 google-services.json
 app/google-services.json
 .firebaserc
+# Gemini API key (2026-12-20, v1.4) — baked into BuildConfig at build time
+.gemini-key
 
 # --- Dev notes that contain live household data ---
 # RESUME.md has the real household id + invite code; keep it local.

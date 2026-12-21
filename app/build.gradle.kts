@@ -27,8 +27,8 @@ android {
         applicationId = "com.midhun.shoppinglist"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.7"
+        versionCode = 10
+        versionName = "1.8"
 
         // 2026-12-20 (v1.4): Gemini key baked into BuildConfig. Read from the
         // untracked .gemini-key in the project root (copied from the OpenWA

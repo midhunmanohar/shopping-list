@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  2026-12-21 (v1.7): release notes shown once on the first launch of an
+  2026-12-21 (v1.8): release notes shown once on the first launch of an
   updated build. Keep the CURRENT version's notes in `whats_new_notes`;
   older notes are not kept in the APK (the GitHub release has the history).
 -->
 <resources>
     <string name="whats_new_title">What\'s new in %1$s</string>
-    <string name="whats_new_notes">• Ordered items now show when they were ordered — not when they were added.\n\n• Reminders marked done show when they were done.\n\n• Search, recipe groups, and everything from 1.6 is still here.</string>
+    <string name="whats_new_notes">• Long-press a quick-add pill to remove it.\n\n• Settings → Quick-add pills clears them all on this phone.\n\n• Ordered items show when they were ordered (from 1.7).</string>
 </resources>

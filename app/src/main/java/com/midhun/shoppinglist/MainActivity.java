@@ -1207,6 +1207,21 @@ public class MainActivity extends AppCompatActivity {
                 input.setText(n);
                 input.setSelection(input.getText().length());
             });
+            // 2026-12-21 (v1.8): long-press a pill to delete it from the ring.
+            // The ring is device-local prefs (no server), so a pill can only
+            // be removed from the phone that holds it — this is the in-app
+            // lever for that, no update needed once this build is on the phone.
+            chip.setOnLongClickListener(v -> {
+                new androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle("Remove \"" + n + "\" from quick add?")
+                        .setPositiveButton("Remove", (d, w) -> {
+                            RecentNames.remove(this, n);
+                            populateRecentPills(scroll, row, input);
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show();
+                return true;
+            });
             row.addView(chip);
         }
     }

@@ -67,8 +67,30 @@ public class SettingsActivity extends AppCompatActivity {
         // Update check (manual — the launch check is automatic)
         addRow("Check for updates", "Version " + BuildConfig.VERSION_NAME,
                 v -> checkForUpdate());
+        // 2026-12-21 (v1.8): quick-add pills are device-local prefs. Allow
+        // clearing the whole ring from here (the per-pill lever is a
+        // long-press on the chip in the add sheet).
+        addRow("Quick-add pills",
+                com.midhun.shoppinglist.data.RecentNames.load(this).isEmpty()
+                        ? "Empty"
+                        : "Clear the recent-names shortcuts",
+                v -> confirmClearPills());
         // Sign out
         addRow("Sign out", "Sign out of this phone", v -> confirmSignOut());
+    }
+
+    private void confirmClearPills() {
+        new AlertDialog.Builder(this)
+                .setTitle("Clear quick-add pills?")
+                .setMessage("Removes the recent-name shortcuts from the add sheet "
+                        + "on this phone. Your list and items are not affected.")
+                .setPositiveButton("Clear", (d, w) -> {
+                    com.midhun.shoppinglist.data.RecentNames.clear(this);
+                    Toast.makeText(this, "Quick-add pills cleared", Toast.LENGTH_SHORT).show();
+                    render();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     /** Manual update check from Settings (same path as the launch check). */

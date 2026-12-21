@@ -60,6 +60,24 @@ public class RecentNames {
         prefs(c).edit().putString(KEY, join(next)).apply();
     }
 
+    /**
+     * 2026-12-21 (v1.8): drop one name from the ring (long-press a pill,
+     * or after a misfire). Case-insensitive, keeps the rest of the order.
+     */
+    public static void remove(Context c, String name) {
+        if (name == null) return;
+        String clean = name.trim();
+        if (clean.isEmpty()) return;
+        List<String> cur = load(c);
+        List<String> next = new ArrayList<>();
+        for (String s : cur) {
+            if (s.trim().equalsIgnoreCase(clean)) continue;
+            next.add(s);
+        }
+        if (next.size() == cur.size()) return;   // nothing matched
+        prefs(c).edit().putString(KEY, join(next)).apply();
+    }
+
     /** Wipe the ring (debug / after testing). */
     public static void clear(Context c) {
         prefs(c).edit().remove(KEY).apply();

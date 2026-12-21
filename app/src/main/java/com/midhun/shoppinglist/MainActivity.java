@@ -106,6 +106,25 @@ public class MainActivity extends AppCompatActivity {
         // an "Update" dialog; tapping it opens the APK URL in the browser and
         // Android's installer updates over this install.
         maybeOfferUpdate();
+
+        // 2026-12-21 (v1.7): first launch of a new build → show what changed.
+        maybeShowWhatsNew();
+    }
+
+    /**
+     * 2026-12-21 (v1.7): the update dialog only fires while a NEWER version is
+     * published. Once installed, the notes would never be seen — so show them
+     * once on the first open of the running version (prefs-tracked).
+     */
+    private void maybeShowWhatsNew() {
+        final int current = BuildConfig.VERSION_CODE;
+        if (!com.midhun.shoppinglist.data.WhatsNew.shouldShow(this, current)) return;
+        com.midhun.shoppinglist.data.WhatsNew.markShown(this, current);
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(getString(R.string.whats_new_title, BuildConfig.VERSION_NAME))
+                .setMessage(getString(R.string.whats_new_notes))
+                .setPositiveButton("Got it", null)
+                .show();
     }
 
     /** Fire-and-forget update check; never blocks or breaks the list. */
@@ -991,15 +1010,22 @@ public class MainActivity extends AppCompatActivity {
 
     private String metaLine(Item it) {
         String who = it.addedByName == null ? "someone" : it.addedByName;
-        String when = it.addedAt == null ? "" : " · " + ago(it.addedAt.toDate().getTime());
         String nfc = "nfc".equals(it.source) ? " (NFC)" : "";
         // 2026-12-20 (v1.4): recipe quantities ride in `note`. Show them
         // first — "250 g · added by Midhun · 2m ago" — so the qty from the
         // Gemini parse is actually visible on the row.
         String qty = (it.note != null && !it.note.trim().isEmpty())
                 ? it.note.trim() + " · " : "";
-        if (it.isPending()) return qty + "added by " + who + nfc + when;
-        String by = it.orderedBy == null ? "" : " by " + it.orderedBy;
+        if (it.isPending()) {
+            String when = it.addedAt == null ? "" : " · " + ago(it.addedAt.toDate().getTime());
+            return qty + "added by " + who + nfc + when;
+        }
+        // 2026-12-21 (v1.7): a done row must show when it was ORDERED/DONE,
+        // not when it was added. It used to reuse addedAt, so a just-ticked
+        // item read "ordered · 3h ago" (its creation time) — misleading.
+        // Fall back to addedAt only when orderedAt is missing (old rows).
+        com.google.firebase.Timestamp doneAt = it.orderedAt != null ? it.orderedAt : it.addedAt;
+        String when = doneAt == null ? "" : " · " + ago(doneAt.toDate().getTime());
         return qty + (it.isReminder() ? "done" : "ordered") + when + nfc;
     }
 

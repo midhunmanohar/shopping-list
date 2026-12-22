@@ -6,5 +6,5 @@
 -->
 <resources>
     <string name="whats_new_title">What\'s new in %1$s</string>
-    <string name="whats_new_notes">• Long-press a quick-add pill to remove it.\n\n• Settings → Quick-add pills clears them all on this phone.\n\n• Ordered items show when they were ordered (from 1.7).</string>
+    <string name="whats_new_notes">• No notification when ordered items are cleared at the date change.\n\n• Long-press a quick-add pill to remove it.\n\n• Settings → Quick-add pills clears them all on this phone.</string>
 </resources>

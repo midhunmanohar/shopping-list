@@ -463,7 +463,9 @@ public class ItemsStore {
                     if (y < todayY || (y == todayY && day < todayD)) {
                         String name = d.getString("name");
                         Tasks.await(Repo.items(hid).document(d.getId()).delete());
-                        logEvent(hid, "item_deleted", d.getId(), name);
+                        // 2026-12-22 (Midhun): the date-change cleanup must not
+                        // push. Silent event — audit row only, no FCM fan-out.
+                        logEventSilent(hid, "item_deleted", d.getId(), name);
                         removed.add(name == null ? "" : name);
                     }
                 }
@@ -495,7 +497,9 @@ public class ItemsStore {
                     if (y < todayY || (y == todayY && day < todayD)) {
                         String name = d.getString("name");
                         Tasks.await(Repo.items(hid).document(d.getId()).delete());
-                        logEvent(hid, "item_deleted", d.getId(), name);
+                        // 2026-12-22 (Midhun): silent — same reason as the
+                        // ordered-item cleanup above (no push on day rollover).
+                        logEventSilent(hid, "item_deleted", d.getId(), name);
                         removed.add(name == null ? "" : name);
                     }
                 }

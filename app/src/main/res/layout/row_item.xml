@@ -40,6 +40,97 @@
             android:text="added by Midhun · 2h ago"/>
     </LinearLayout>
 
+    <!-- 2026-12-24 (v1.9, second pass): price chips moved to the RIGHT of the
+         card — the area after "…ago" was empty. Each is a vertical stack:
+         app logo on top, price underneath, equal columns so the three
+         platforms line up. The column is ~52dp wide x 3 = ~156dp, which
+         leaves the item name room on a 360dp-wide phone.
+         Hidden (gone) until prices arrive. -->
+    <LinearLayout
+        android:id="@+id/item_prices"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/price_col_bb"
+            android:layout_width="@dimen/price_col_w"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="center_horizontal">
+
+            <ImageView
+                android:id="@+id/logo_bigbasket"
+                android:layout_width="@dimen/logo_size"
+                android:layout_height="@dimen/logo_size"
+                android:src="@drawable/ic_bb"
+                android:contentDescription="BigBasket"
+                android:scaleType="fitCenter"/>
+
+            <TextView
+                android:id="@+id/price_bigbasket"
+                style="@style/PriceText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:text="₹27"
+                android:textColor="#6E8C00"/>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/price_col_bl"
+            android:layout_width="@dimen/price_col_w"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="center_horizontal">
+
+            <ImageView
+                android:id="@+id/logo_blinkit"
+                android:layout_width="@dimen/logo_size"
+                android:layout_height="@dimen/logo_size"
+                android:src="@drawable/ic_bl"
+                android:contentDescription="BlinkIt"
+                android:scaleType="fitCenter"/>
+
+            <TextView
+                android:id="@+id/price_blinkit"
+                style="@style/PriceText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:text="₹56"
+                android:textColor="#9C7A00"/>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/price_col_zp"
+            android:layout_width="@dimen/price_col_w"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="center_horizontal">
+
+            <ImageView
+                android:id="@+id/logo_zepto"
+                android:layout_width="@dimen/logo_size"
+                android:layout_height="@dimen/logo_size"
+                android:src="@drawable/ic_zp"
+                android:contentDescription="Zepto"
+                android:scaleType="fitCenter"/>
+
+            <TextView
+                android:id="@+id/price_zepto"
+                style="@style/PriceText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:text="₹27"
+                android:textColor="#6B2D8E"/>
+        </LinearLayout>
+    </LinearLayout>
+
     <TextView
         android:id="@+id/item_pill"
         android:layout_width="wrap_content"

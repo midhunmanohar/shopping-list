@@ -33,4 +33,13 @@
 
     <!-- elevation: cards only -->
     <dimen name="elev_card">2dp</dimen>
+
+    <!-- 2026-12-24 (v1.9): price column — logo over price, 3 side by side.
+         Column width is a trade-off against the "added by … · 13m ago" meta
+         line: at 58dp the meta wrapped "ago" onto a second line, so the
+         columns are pulled in to 52dp to buy that space back. 52dp x 3 =
+         156dp, leaving ~165dp for the name block. -->
+    <dimen name="price_col_w">52dp</dimen>
+    <dimen name="logo_size">24dp</dimen>
+    <dimen name="sp_price">14sp</dimen>
 </resources>

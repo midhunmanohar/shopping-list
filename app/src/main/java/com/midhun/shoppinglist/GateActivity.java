@@ -119,7 +119,11 @@ public class GateActivity extends AppCompatActivity {
 
     private void createHousehold() {
         setStatus("Creating household…");
-        store.createHousehold("HH1", new HouseholdStore.Callback() {
+        // 2026-12-24: staging households are named "STAGING" so they are
+        // unmistakable in the Firestore console and can never be confused
+        // with the real household.
+        String name = BuildConfig.IS_STAGING ? "STAGING" : "HH1";
+        store.createHousehold(name, new HouseholdStore.Callback() {
             @Override public void ok(String hid, String code) {
                 runOnUiThread(() -> {
                     setStatus("Household ready — invite code: " + code);

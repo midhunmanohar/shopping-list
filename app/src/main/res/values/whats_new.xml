@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  2026-12-21 (v1.8): release notes shown once on the first launch of an
+  2026-12-24 (v1.9): release notes shown once on the first launch of an
   updated build. Keep the CURRENT version's notes in `whats_new_notes`;
   older notes are not kept in the APK (the GitHub release has the history).
 -->
 <resources>
     <string name="whats_new_title">What\'s new in %1$s</string>
-    <string name="whats_new_notes">• No notification when ordered items are cleared at the date change.\n\n• Long-press a quick-add pill to remove it.\n\n• Settings → Quick-add pills clears them all on this phone.</string>
+    <string name="whats_new_notes">• Live prices for every item — BigBasket, Blinkit and Zepto shown side by side. Tap a price to open that product in its app.\n\n• Prices refresh at most once every 2 hours, and recipe ingredients are skipped to keep the lookups cheap.\n\n• If a store misses a lookup it is retried on its own.</string>
 </resources>

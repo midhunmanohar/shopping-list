@@ -57,4 +57,29 @@ public class UpdateChecker {
             return null;
         }
     }
+
+    /**
+     * Remote kill switch for the live price chips (2026-12-24).
+     *
+     * Same config/app doc, new field:  pricingEnabled: true | false
+     * Absent = ON (so the feature ships on without a console edit). Set it to
+     * false from the Firestore console and EVERY phone hides the price chips
+     * and goes back to the plain list — no rebuild, no release, no asking
+     * anyone to update. That is the escape hatch Midhun asked for.
+     *
+     * Fails OPEN (returns true) on a network error: a flaky lookup must not
+     * silently delete a feature the user expects. It fails CLOSED only on an
+     * explicit false.
+     */
+    public static boolean pricingEnabled() {
+        try {
+            DocumentSnapshot d = Tasks.await(Repo.appConfig().get());
+            if (d == null || !d.exists()) return true;
+            Boolean v = d.getBoolean("pricingEnabled");
+            if (v == null) return true;
+            return v;
+        } catch (Exception e) {
+            return true;
+        }
+    }
 }

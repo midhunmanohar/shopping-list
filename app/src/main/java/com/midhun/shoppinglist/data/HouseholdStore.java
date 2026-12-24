@@ -89,6 +89,20 @@ public class HouseholdStore {
                 DocumentSnapshot h = qs.getDocuments().get(0);
                 String hid = h.getId();
 
+                // 2026-12-24: staging must not join a household that already
+                // has another member — that is exactly how a test item ends
+                // up on the wife's phone. A staging household is allowed to
+                // exist only with the tester as its sole member.
+                if (com.midhun.shoppinglist.BuildConfig.IS_STAGING) {
+                    java.util.List<String> ids = (java.util.List<String>) h.get("memberIds");
+                    if (ids != null && ids.size() > 0
+                            && !(ids.size() == 1 && uid != null && uid.equals(ids.get(0)))) {
+                        cb.fail("Staging build: that household is shared. "
+                                + "Create a new one for price testing.");
+                        return;
+                    }
+                }
+
                 Map<String, Object> member = new HashMap<>();
                 member.put("email", Repo.email());
                 member.put("displayName", Repo.displayName());
@@ -125,6 +139,12 @@ public class HouseholdStore {
      * Runs blocking Tasks.await — call from a worker thread.
      */
     public String[] findMyHousehold() {
+        // 2026-12-24 (Midhun): the STAGING build must never auto-join a
+        // household. Both apps sign in with the SAME Google account, so an
+        // unguarded walk would find the real household and the staging app
+        // would start showing (and writing to) the shared list — test items
+        // on the wife's phone. Staging always stops at the create/join step.
+        if (com.midhun.shoppinglist.BuildConfig.IS_STAGING) return null;
         try {
             String uid = Repo.uid();
             if (uid == null) return null;

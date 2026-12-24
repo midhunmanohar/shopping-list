@@ -26,6 +26,8 @@ app/google-services.json
 .firebaserc
 # Gemini API key (2026-12-20, v1.4) — baked into BuildConfig at build time
 .gemini-key
+# 2026-12-24: QuickCommerceAPI key (BlinkIt/Zepto/BigBasket pricing, staging only)
+.qca-key
 
 # --- Dev notes that contain live household data ---
 # RESUME.md has the real household id + invite code; keep it local.
@@ -39,3 +41,6 @@ firestore-debug.log
 
 # Build artifacts — APKs are attached to GitHub Releases, not committed
 *.apk
+
+# 2026-12-24: one-off backup made when the staging Firebase client was merged in
+app/google-services.json.bak-v18

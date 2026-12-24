@@ -19,6 +19,12 @@ val keystoreProps = Properties().apply {
     }
 }
 
+// 2026-12-24: QuickCommerceAPI key (BlinkIt/Zepto/BigBasket pricing).
+// Untracked .qca-key in the project root, same pattern as .gemini-key.
+// Hoisted out of defaultConfig because each productFlavor references it.
+val qcaKeyFile = rootProject.file(".qca-key")
+val qcaKey = if (qcaKeyFile.exists()) qcaKeyFile.readText().trim() else ""
+
 android {
     namespace = "com.midhun.shoppinglist"
     compileSdk = 35
@@ -27,8 +33,8 @@ android {
         applicationId = "com.midhun.shoppinglist"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.8"
+        versionCode = 11
+        versionName = "1.9"
 
         // 2026-12-20 (v1.4): Gemini key baked into BuildConfig. Read from the
         // untracked .gemini-key in the project root (copied from the OpenWA
@@ -36,6 +42,9 @@ android {
         val geminiKeyFile = rootProject.file(".gemini-key")
         val geminiKey = if (geminiKeyFile.exists()) geminiKeyFile.readText().trim() else ""
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiKey\"")
+
+        // 2026-12-24: QuickCommerceAPI key — set per-flavor below
+        // (prod empty, staging real key).
     }
 
     signingConfigs {
@@ -61,6 +70,53 @@ android {
                     "debug-signed release. Create it (see comments at top)."
                 )
             }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Staging variant (2026-12-24): a SECOND installable app that shares the
+    // codebase and the Firebase project but has its own applicationId, so it
+    // sits on Midhun's phone beside the release build and can never update or
+    // overwrite the version on his wife's phone.
+    //
+    //   ./gradlew assembleStaging        -> app-staging.apk  (suffix .staging)
+    //   ./gradlew assembleRelease        -> ShoppingList.apk (the shipped one)
+    //
+    // Staging is debug-signed (its own key, auto-generated) and gets a
+    // distinct label "Shopping List (staging)" so the two are tellable apart
+    // in the launcher. It is NOT pointed at a separate Firestore household —
+    // it still needs its own household (create one in the app, or join),
+    // which is the isolation that matters: staging items never appear in the
+    // wife's household, and her FCM token is untouched.
+    // ---------------------------------------------------------------------
+    flavorDimensions += "tier"
+    productFlavors {
+        create("prod") {
+            dimension = "tier"
+            resValue("string", "app_name", "Shopping List")
+            // 2026-12-24 (v1.9): the price chips ship to prod. Same key as
+            // staging — the two apps share the QuickCommerceAPI account.
+            buildConfigField("String", "QCA_API_KEY", "\"$qcaKey\"")
+            // Staging isolation is OFF for prod: IS_STAGING gates the
+            // household guard (findMyHousehold / joinByCode / new-household
+            // name), none of which must apply to the real app.
+            buildConfigField("boolean", "IS_STAGING", "false")
+        }
+        create("staging") {
+            dimension = "tier"
+            applicationIdSuffix = ".staging"
+            versionNameSuffix = "-staging"
+            // Its own debug/release signing so it can never be confused with
+            // (or update) the shipped app.
+            signingConfig = signingConfigs.getByName("debug")
+            resValue("string", "app_name", "Shopping List (staging)")
+            // staging gets the real pricing key; prod stays empty (see above).
+            buildConfigField("String", "QCA_API_KEY", "\"$qcaKey\"")
+            // 2026-12-24: staging must NEVER share a household with the
+            // release app — see HouseholdStore.findMyHousehold()'s IS_STAGING
+            // guard and GateActivity.createHousehold(). This flag is what
+            // makes the staging build refuse to touch the real household.
+            buildConfigField("boolean", "IS_STAGING", "true")
         }
     }
 

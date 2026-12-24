@@ -23,6 +23,7 @@ import com.google.firebase.firestore.QueryDocumentSnapshot;
 import com.midhun.shoppinglist.data.HouseholdStore;
 import com.midhun.shoppinglist.data.Item;
 import com.midhun.shoppinglist.data.ItemsStore;
+import com.midhun.shoppinglist.data.PriceClient;
 import com.midhun.shoppinglist.data.RecentNames;
 import com.midhun.shoppinglist.data.TagsStore;
 import com.midhun.shoppinglist.data.Repo;
@@ -56,6 +57,54 @@ public class MainActivity extends AppCompatActivity {
     private String searchQuery = "";
 
     private ListenerRegistration listener;
+
+    // 2026-12-24: live price cache for the current screen render.
+    //   name (lowercased) -> platform -> Quote   (in-memory, per process)
+    // Lookups are best-effort and ASYNC: a row renders immediately, and the
+    // chips appear in place if/when the API answers. Prices are stamped so a
+    // process that has been alive for hours doesn't show stale data forever —
+    // see PRICE_TTL_MS.
+    // 2026-12-24 (Midhun): 30 min -> 2 HOURS, matching PriceCache.TTL_MS.
+    // A shorter in-memory TTL would re-bill while the disk cache still says
+    // the price is good.
+    private static final long PRICE_TTL_MS =
+            com.midhun.shoppinglist.data.PriceCache.TTL_MS;
+
+    /**
+     * Is this cached quote set still fresh? A PARTIAL set (some platform
+     * missing — normally Zepto) only stays fresh for PriceCache.PARTIAL_TTL_MS
+     * (10 min), so the missing platform is retried on the next open instead of
+     * being remembered for two hours.
+     */
+    private boolean priceFresh(java.util.Map<String, PriceClient.Quote> quotes, Long at) {
+        if (quotes == null || at == null || quotes.isEmpty()) return false;
+        long age = System.currentTimeMillis() - at;
+        long ttl = quotes.size() < PriceClient.PLATFORMS.length
+                ? com.midhun.shoppinglist.data.PriceCache.PARTIAL_TTL_MS
+                : PRICE_TTL_MS;
+        return age < ttl;
+    }
+    private final java.util.Map<String, java.util.Map<String, PriceClient.Quote>> priceCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<String, Long> priceFetchedAt =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Set<String> priceInFlight =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+    /** Public only so the staging build can hide chips on the release app. */
+    private final boolean pricingEnabled =
+            BuildConfig.QCA_API_KEY != null && !BuildConfig.QCA_API_KEY.trim().isEmpty();
+
+    /**
+     * Remote kill switch (2026-12-24, Midhun's ask): config/app.pricingEnabled
+     * in Firestore. Read ONCE per app session, lazily, on the first price
+     * render; flipped to false from the console it hides the chips on EVERY
+     * phone (his and his wife's) with no rebuild and no release.
+     *
+     * Tri-state: 0 = not read yet, 1 = on, -1 = off.
+     */
+    private final java.util.concurrent.atomic.AtomicInteger pricingRemote =
+            new java.util.concurrent.atomic.AtomicInteger(0);
+    private volatile boolean pricingRemoteChecked = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -959,6 +1008,12 @@ public class MainActivity extends AppCompatActivity {
         check.setSelected(done);
         if (done) row.setAlpha(0.55f);
 
+        // 2026-12-24: price chips. Non-blocking — the row renders at full
+        // speed and the chips fill in when the API answers. Only pending
+        // shopping rows (not reminders, not already-ordered rows) get prices,
+        // because a price on something already bought is noise.
+        bindPrices(row, it, done);
+
         if (it.isReminder() && it.dueAt != null && !done) {
             pill.setVisibility(View.VISIBLE);
             pill.setText("DUE");
@@ -1034,6 +1089,226 @@ public class MainActivity extends AppCompatActivity {
         if (s < 3600) return Math.max(1, s / 60) + "m ago";
         if (s < 86400) return (s / 3600) + "h ago";
         return (s / 86400) + "d ago";
+    }
+
+    // ---------------- price chips (2026-12-24) ----------------
+
+    /**
+     * Is this row a recipe ingredient? (2026-12-24, Midhun: "for recipe added
+     * items do not do any price fetch … if any item needs a price fetch that
+     * item needs to be added manually".)
+     *
+     * Two markers, either is enough: source=="recipe" (set by the recipe
+     * writer) or a non-empty recipeId (the grouping key). Recipe ingredient
+     * rows are the only ones with those.
+     */
+    private boolean isRecipeItem(Item it) {
+        if (it == null) return false;
+        if ("recipe".equals(it.source)) return true;
+        return it.recipeId != null && !it.recipeId.isEmpty();
+    }
+
+    /**
+     * Fill (or schedule the fill of) the three per-platform price chips for
+     * one row. Never blocks: cached quotes paint instantly, a cache miss
+     * triggers a background lookup and repaints the same row when it lands.
+     *
+     * Skipped entirely when the build has no QCA key (prod / wife's phone).
+     */
+    private void bindPrices(View row, Item it, boolean done) {
+        if (!pricingEnabled) return;
+        if (done || it.isReminder()) return;               // noise on done rows
+        if (it.name == null || it.name.trim().isEmpty()) return;
+        // 2026-12-24 (Midhun): recipe ingredients get NO price fetch. A recipe
+        // adds N ingredient rows at once and each costs 3 credits — a big
+        // ingredient list would burn the credit balance fast. If he wants a
+        // price for one of them, he adds that item manually (source=manual).
+        if (isRecipeItem(it)) return;
+
+        android.view.ViewGroup box = row.findViewById(R.id.item_prices);
+        if (box == null) return;
+
+        // 2026-12-24 (Midhun): "the flow of price fetch should be — when we add
+        // the item, let the list populate the item FIRST and then fetch for the
+        // prices. Otherwise it takes time to display the item itself."
+        //
+        // So NOTHING here touches the network on the render path, and the
+        // lookup is deferred: the row is laid out and drawn first, then the
+        // price work is posted behind the frame. The item (name + meta) is on
+        // screen within one frame; the chips arrive later.
+        row.post(() -> schedulePriceFetch(row, it, done));
+
+        // Cached quotes can paint immediately — no network, no wait.
+        String key = it.name.trim().toLowerCase(java.util.Locale.US);
+        java.util.Map<String, PriceClient.Quote> cached = priceCache.get(key);
+        Long at = priceFetchedAt.get(key);
+        boolean fresh = priceFresh(cached, at);
+        if (!fresh) {
+            java.util.Map<String, PriceClient.Quote> fromDisk =
+                    com.midhun.shoppinglist.data.PriceCache.get(this, it.name);
+            if (fromDisk != null) {
+                priceCache.put(key, fromDisk);
+                priceFetchedAt.put(key, System.currentTimeMillis());
+                cached = fromDisk;
+                fresh = true;
+            }
+        }
+        if (fresh && cached != null && !cached.isEmpty()) {
+            paintChips(box, row, cached);
+        }
+    }
+
+    /**
+     * The deferred half of bindPrices: reads the remote kill switch and, on a
+     * cache miss, starts the lookup. Runs AFTER the row has been rendered, on
+     * a worker thread — never on the UI thread and never before the item is on
+     * screen.
+     */
+    private void schedulePriceFetch(View row, Item it, boolean done) {
+        if (done || it.isReminder()) return;
+        if (isRecipeItem(it)) return;                      // see bindPrices
+        android.view.ViewGroup box = row.findViewById(R.id.item_prices);
+        if (box == null) return;
+
+        // Remote kill switch (see pricingRemote). Read once per session on a
+        // worker thread; until it lands the default is ON, so the very first
+        // render may fetch once even if the switch is already off. Acceptable:
+        // one lookup, and the chips are hidden as soon as the flag is home.
+        if (!pricingRemoteChecked) {
+            pricingRemoteChecked = true;
+            new Thread(() -> {
+                boolean on = com.midhun.shoppinglist.data.UpdateChecker.pricingEnabled();
+                pricingRemote.set(on ? 1 : -1);
+                if (!on) {
+                    runOnUiThread(() -> showTab(activeTab));
+                }
+            }).start();
+        }
+        if (pricingRemote.get() == -1) return;             // remotely disabled
+
+        String key = it.name.trim().toLowerCase(java.util.Locale.US);
+        java.util.Map<String, PriceClient.Quote> quotes = priceCache.get(key);
+        Long at = priceFetchedAt.get(key);
+        boolean fresh = priceFresh(quotes, at);
+
+        // 2026-12-24 (Midhun): "fetch only 2 hours once for the existing list
+        // items even if the app is opened multiple times." The in-memory map
+        // dies with the process, so a restart re-billed every row. PriceCache
+        // is the disk-backed layer (2h TTL) that survives restarts.
+        if (!fresh) {
+            java.util.Map<String, PriceClient.Quote> fromDisk =
+                    com.midhun.shoppinglist.data.PriceCache.get(this, it.name);
+            if (fromDisk != null) {
+                priceCache.put(key, fromDisk);
+                priceFetchedAt.put(key, System.currentTimeMillis());
+                quotes = fromDisk;
+                fresh = true;
+            }
+        }
+
+        if (quotes != null && !quotes.isEmpty()) {
+            paintChips(box, row, quotes);
+        }
+
+        if (fresh) return;                                 // cache hit, nothing to do
+        if (!priceInFlight.add(key)) return;               // already fetching
+
+        final android.view.ViewGroup fbox = box;
+        final android.view.View frow = row;
+        new Thread(() -> {
+            java.util.Map<String, PriceClient.Quote> got =
+                    PriceClient.lookup(it.name);
+            priceCache.put(key, got);
+            priceFetchedAt.put(key, System.currentTimeMillis());
+            priceInFlight.remove(key);
+            if (got.isEmpty()) return;
+            // Write through to disk so a restart inside the 2h window costs
+            // nothing. Empty results are NOT stored (PriceCache.put skips
+            // them) so a platform outage is retried rather than remembered.
+            com.midhun.shoppinglist.data.PriceCache.put(this, it.name, got);
+            runOnUiThread(() -> {
+                // The row may have been recycled/removed by the time the
+                // network answers — the view is still valid to read, and if
+                // it is detached the repaint is simply invisible.
+                paintChips(fbox, frow, got);
+            });
+        }).start();
+    }
+
+    /** Write the fetched quotes into the three logo+price columns. */
+    private void paintChips(android.view.ViewGroup box, View row,
+                           java.util.Map<String, PriceClient.Quote> quotes) {
+        boolean any = false;
+        any |= paintChip(row, R.id.price_col_bb, R.id.price_bigbasket,
+                quotes.get("BigBasket"));
+        any |= paintChip(row, R.id.price_col_bl, R.id.price_blinkit,
+                quotes.get("BlinkIt"));
+        any |= paintChip(row, R.id.price_col_zp, R.id.price_zepto,
+                quotes.get("Zepto"));
+        box.setVisibility(any ? View.VISIBLE : View.GONE);
+    }
+
+    /**
+     * One column: the logo is static (in the layout), this sets the price and
+     * hides the WHOLE column when that platform had no quote — otherwise an
+     * orphan logo with no price would sit there.
+     *
+     * 2026-12-24 (phase 2, Midhun): the column is ALSO the tap target — tap
+     * the BlinkIt price and the product opens in BlinkIt. See openProduct().
+     */
+    private boolean paintChip(View row, int colId, int priceId, PriceClient.Quote q) {
+        View col = row.findViewById(colId);
+        TextView tv = row.findViewById(priceId);
+        if (col == null || tv == null) return false;
+        if (q == null || q.price == null || q.price.isEmpty()) {
+            col.setVisibility(View.GONE);
+            return false;
+        }
+        tv.setText("₹" + q.price);
+        col.setVisibility(View.VISIBLE);
+        // Phase 2: tap the column to open the product in that platform's app.
+        final String link = q.deeplink == null ? "" : q.deeplink.trim();
+        final String platform = q.platform;
+        col.setOnClickListener(v -> openProduct(platform, link, q.product));
+        col.setClickable(link != null && !link.isEmpty());
+        col.setFocusable(link != null && !link.isEmpty());
+        return true;
+    }
+
+    /**
+     * Open a priced product in its own app (2026-12-24, phase 2).
+     *
+     * Order of preference:
+     *   1. an installed app that handles this https link (Android App Links —
+     *      blinkit.com / bigbasket.com / zepto.com all declare their host, so
+     *      an implicit VIEW intent lands in the app when it is installed and
+     *      silently falls through to the browser when it is not);
+     *   2. the browser, explicitly, if no app claims it;
+     *   3. a Toast if there is no link at all (platform was out of stock, or
+     *      the API gave no deeplink) — never a silent dead tap.
+     */
+    private void openProduct(String platform, String url, String product) {
+        if (url == null || url.trim().isEmpty()) {
+            Toast.makeText(this, "No " + (platform == null ? "link" : platform)
+                    + " link for this item", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        android.content.Intent view = new android.content.Intent(
+                android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url.trim()));
+        // FLAG_ACTIVITY_NEW_TASK is the normal flag for handing off to another
+        // app. Tried REMOVING it (hoping Back would return to our list) and it
+        // made no difference: BlinkIt's own app-link activity starts in ITS
+        // task anyway (verified with dumpsys — task 3650 vs our 3655), so Back
+        // lands on BlinkIt's home. The shopping apps control that, not us.
+        view.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(view);
+        } catch (android.content.ActivityNotFoundException e) {
+            // No browser either — extremely unlikely; say so rather than die.
+            Toast.makeText(this, "Couldn't open the link", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Couldn't open the link", Toast.LENGTH_SHORT).show();
+        }
     }
 
     // ---------------- add sheet ----------------

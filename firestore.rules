@@ -36,6 +36,16 @@ service cloud.firestore {
       return isMember(hid) && memberDoc(hid).role == 'admin';
     }
 
+    // 2026-12-24: global admin marker, seeded once from the console:
+    //   admins/<uid>  { admin: true }
+    // Used by the config/{docId} rule so the Settings toggle can flip
+    // pricingEnabled. Rules can't search all households from a top-level
+    // match, so this is a direct, unforgeable lookup — a member cannot write
+    // admins/* (see the match block below).
+    function isGlobalAdmin() {
+      return exists(/databases/$(database)/documents/admins/$(uid()));
+    }
+
     function isInviteLive(hid) {
       let h = get(/databases/$(database)/documents/households/$(hid)).data;
       // NOTE: `.toMillis()` is NOT available on a value read via get() in
@@ -146,7 +156,25 @@ service cloud.firestore {
     // stops a random signed-in user from rewriting the update URL).
     match /config/{docId} {
       allow read: if isSignedIn();
-      allow write: if false;   // only the console / Admin SDK writes this
+      // 2026-12-24 (v1.9): a HOUSEHOLD ADMIN may flip ONLY pricingEnabled on
+      // config/app from the app (the Settings toggle). Everything else — and
+      // any write by a non-admin — stays Admin-SDK-only. The field allowlist
+      // (`hasOnly(['pricingEnabled'])`) is what keeps this from becoming a
+      // self-service back door for the update URL.
+      allow update: if isSignedIn()
+                    && request.resource.data.diff(resource.data).affectedKeys()
+                         .hasOnly(['pricingEnabled'])
+                    && isGlobalAdmin();
+      allow write: if false;   // everything else: console / Admin SDK only
+    }
+
+    // ---------- global admins (2026-12-24) ----------
+    // Seeded from the console: admins/<uid> { admin: true }. Readable by its
+    // owner so the app can tell whether to show the household-wide pricing
+    // toggle; NEVER writable from a client.
+    match /admins/{uid_} {
+      allow read: if isSignedIn() && uid_ == uid();
+      allow write: if false;
     }
 
     // ---------- device FCM tokens ----------

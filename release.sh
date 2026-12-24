@@ -57,8 +57,11 @@ echo "==> Releasing ${VERSION_NAME} (versionCode ${VERSION_CODE}, tag ${TAG})"
 
 # --- 2. build --------------------------------------------------------------
 echo "==> Building signed release APK"
-JAVA_HOME="$JAVA_HOME" ./gradlew assembleRelease --console=plain | tail -3
-APK=app/build/outputs/apk/release/app-release.apk
+# 2026-12-24: the app now has `tier` flavors (prod / staging), so the old
+# `assembleRelease` task no longer exists — the shipped build is
+# `assembleProdRelease` and lands under apk/prod/release/.
+JAVA_HOME="$JAVA_HOME" ./gradlew assembleProdRelease --console=plain | tail -3
+APK=app/build/outputs/apk/prod/release/app-prod-release.apk
 [[ -f "$APK" ]] || { echo "ERROR: no APK at $APK"; exit 1; }
 cp "$APK" "/tmp/ShoppingList-${VERSION_NAME}.apk"
 echo "    $(stat -c%s "$APK") bytes"

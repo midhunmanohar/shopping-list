@@ -273,6 +273,47 @@ await ok("stranger CANNOT hard-delete an item", async () => {
   await assertFails(deleteDoc(doc(db(STRANGER), "households", HID, "items", "del2")));
 });
 
+console.log("\n— pricing kill switch (2026-12-24: config/app.pricingEnabled) —");
+// Seed config/app the way the console/Admin SDK does.
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), "config", "app"), {
+    versionCode: 10, versionName: "1.8",
+    apkUrl: "https://example.invalid/ShoppingList.apk",
+    pricingEnabled: true,
+  });
+  // Global admin marker — seeded once from the console.
+  await setDoc(doc(ctx.firestore(), "admins", ADMIN), { admin: true });
+});
+await ok("any signed-in user can READ config/app (update check)", async () => {
+  await assertSucceeds(getDoc(doc(db(WIFE), "config", "app")));
+});
+await ok("global admin CAN flip pricingEnabled from the app", async () => {
+  await assertSucceeds(updateDoc(doc(db(ADMIN), "config", "app"), {
+    pricingEnabled: false,
+  }));
+});
+await ok("ordinary member CANNOT flip pricingEnabled", async () => {
+  await assertFails(updateDoc(doc(db(WIFE), "config", "app"), {
+    pricingEnabled: false,
+  }));
+});
+await ok("admin CANNOT rewrite apkUrl through the pricing toggle", async () => {
+  await assertFails(updateDoc(doc(db(ADMIN), "config", "app"), {
+    apkUrl: "https://evil.invalid/x.apk",
+  }));
+});
+await ok("admin CANNOT flip pricingEnabled AND apkUrl together", async () => {
+  await assertFails(updateDoc(doc(db(ADMIN), "config", "app"), {
+    pricingEnabled: true, apkUrl: "https://evil.invalid/y.apk",
+  }));
+});
+await ok("member CANNOT write admins/* (no self-promotion)", async () => {
+  await assertFails(setDoc(doc(db(WIFE), "admins", WIFE), { admin: true }));
+});
+await ok("member CANNOT create admins/* for someone else", async () => {
+  await assertFails(setDoc(doc(db(WIFE), "admins", ADMIN), { admin: true }));
+});
+
 await testEnv.cleanup();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

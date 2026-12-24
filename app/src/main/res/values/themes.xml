@@ -38,4 +38,12 @@
         <item name="android:letterSpacing">0.1</item>
         <item name="android:textAllCaps">true</item>
     </style>
+
+    <!-- 2026-12-24 (v1.9): price text under a logo — centred, tabular, tight. -->
+    <style name="PriceText" parent="">
+        <item name="android:textSize">@dimen/sp_price</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:gravity">center</item>
+    </style>
 </resources>

@@ -75,8 +75,64 @@ public class SettingsActivity extends AppCompatActivity {
                         ? "Empty"
                         : "Clear the recent-names shortcuts",
                 v -> confirmClearPills());
+        // 2026-12-24 (v1.9): live price chips toggle. The switch itself is a
+        // REMOTE flag (config/app.pricingEnabled) so turning it off here hides
+        // the chips on EVERY household phone — not just this one. Shown only
+        // when the build can do pricing at all.
+        if (BuildConfig.QCA_API_KEY != null && !BuildConfig.QCA_API_KEY.trim().isEmpty()) {
+            addRow("Live price chips",
+                    "BigBasket · Blinkit · Zepto — tap to turn off for everyone",
+                    v -> confirmTogglePricing());
+        }
         // Sign out
         addRow("Sign out", "Sign out of this phone", v -> confirmSignOut());
+    }
+
+    /**
+     * Turn the price-chips feature off (or back on) for the whole household.
+     * Writes config/app.pricingEnabled via the Admin-SDK-only collection —
+     * the client cannot write config/, so this shows the current state and
+     * the exact console action instead of silently failing.
+     */
+    private void confirmTogglePricing() {
+        new Thread(() -> {
+            final boolean on = com.midhun.shoppinglist.data.UpdateChecker.pricingEnabled();
+            runOnUiThread(() -> new AlertDialog.Builder(this)
+                    .setTitle(on ? "Turn off live price chips?" : "Live price chips are off")
+                    .setMessage(on
+                            ? "This hides BigBasket / Blinkit / Zepto prices on EVERY phone "
+                              + "in the household — including the other login — and the list "
+                              + "goes back to its plain look. You can turn it back on later."
+                            : "Prices are currently hidden for the whole household.")
+                    .setPositiveButton(on ? "Turn off" : "OK",
+                            (d, w) -> { if (on) writePricingFlag(false); })
+                    .setNegativeButton(on ? "Cancel" : null, null)
+                    .show());
+        }).start();
+    }
+
+    /** Persist the remote flag. Needs admin semantics — see the message. */
+    private void writePricingFlag(boolean on) {
+        new Thread(() -> {
+            try {
+                com.google.android.gms.tasks.Tasks.await(
+                        com.midhun.shoppinglist.data.Repo.appConfig()
+                                .update("pricingEnabled", on));
+                runOnUiThread(() -> {
+                    Toast.makeText(this, on ? "Price chips on" : "Price chips off for everyone",
+                            Toast.LENGTH_SHORT).show();
+                    render();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> new AlertDialog.Builder(this)
+                        .setTitle("Could not change it from the app")
+                        .setMessage("config/ is admin-only (the app can't write it). "
+                                + "Set pricingEnabled to false in the Firestore console:\n\n"
+                                + "config/app → pricingEnabled → false")
+                        .setPositiveButton("OK", null)
+                        .show());
+            }
+        }).start();
     }
 
     private void confirmClearPills() {

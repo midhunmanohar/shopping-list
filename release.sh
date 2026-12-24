@@ -140,12 +140,19 @@ fields = {
     "notes": {"stringValue": notes},
 }
 body = json.dumps({"fields": fields}).encode()
-req = urllib.request.Request(url, data=body, method="PATCH",
+# 2026-12-24: PATCH with an explicit field mask. Without it Firestore treats
+# this as a FULL-DOCUMENT replace and DROPS every field not listed here — the
+# v1.9 release silently wiped pricingEnabled (the price-chips kill switch).
+# Masking to just the four fields we own leaves everything else intact.
+mask = "&".join("updateMask.fieldPaths=" + f for f in fields)
+req = urllib.request.Request(url + "?" + mask, data=body, method="PATCH",
                              headers={"Authorization": "Bearer " + tok,
                                       "Content-Type": "application/json"})
 d = json.load(urllib.request.urlopen(req))
 print("    config/app ->", d["fields"]["versionCode"]["integerValue"],
-      d["fields"]["versionName"]["stringValue"])
+      d["fields"]["versionName"]["stringValue"],
+      "| pricingEnabled kept:" ,
+      d["fields"].get("pricingEnabled", {}).get("booleanValue"))
 PY
 
 echo

@@ -430,6 +430,15 @@ public class MainActivity extends AppCompatActivity {
             }).start();
             addAdminCard("Rotate invite", "Tap to generate a new 24h code");
             addAdminCard("NFC tags", "Scan a tag to configure it");
+            // 2026-12-24 (v1.9.1): price-lookup credits — ADMIN ONLY. Shown
+            // only in this admin branch (and its WithCode re-render below),
+            // never in showMemberView, so Malavika's phone never offers it.
+            addAdminCard("Price credits", "…");
+            new Thread(() -> {
+                int left = com.midhun.shoppinglist.data.PriceClient.creditsRemaining();
+                int used = com.midhun.shoppinglist.data.PriceClient.creditsUsed();
+                runOnUiThread(() -> renderCreditsCard(left, used));
+            }).start();
         } else {
             // Partner (member): no invite code, no tag admin (rules: only the
             // admin writes tags). Show the household name + what they can
@@ -577,6 +586,14 @@ public class MainActivity extends AppCompatActivity {
         addAdminCard("Share invite", "Send the code to your partner");
         addAdminCard("Rotate invite", "Tap to generate a new 24h code");
         addAdminCard("NFC tags", "Scan a tag to configure it");
+        // Price-lookup credits (admin only). Rendered with the rest of the
+        // admin cards; the value is fetched off the UI thread below.
+        addAdminCard("Price credits", "…");
+        new Thread(() -> {
+            int left = com.midhun.shoppinglist.data.PriceClient.creditsRemaining();
+            int used = com.midhun.shoppinglist.data.PriceClient.creditsUsed();
+            runOnUiThread(() -> renderCreditsCard(left, used));
+        }).start();
         addAdminCard("Members", "…");
         new Thread(() -> {
             java.util.List<HouseholdStore.Member> ms = store.members(hid);
@@ -585,6 +602,40 @@ public class MainActivity extends AppCompatActivity {
                 renderMembersCard(ms);
             });
         }).start();
+    }
+
+    /**
+     * Fill the "Price credits" admin card once the API answers (2026-12-24).
+     *
+     * -1 means the /v1/credits call failed — say so instead of showing 0
+     * (a wrong 0 would look like an empty balance).
+     * The card is tappable: opens the QuickCommerceAPI dashboard so he can
+     * top up without hunting for the URL.
+     */
+    private void renderCreditsCard(int remaining, int used) {
+        for (int i = 0; i < listContainer.getChildCount(); i++) {
+            View row = listContainer.getChildAt(i);
+            TextView name = row.findViewById(R.id.item_name);
+            TextView meta = row.findViewById(R.id.item_meta);
+            if (name != null && "Price credits".equals(name.getText().toString())) {
+                if (remaining < 0) {
+                    meta.setText("Could not reach the pricing service");
+                } else {
+                    StringBuilder sb = new StringBuilder();
+                    sb.append(remaining).append(" left");
+                    if (used >= 0) sb.append(" · ").append(used).append(" used");
+                    meta.setText(sb.toString());
+                }
+                row.setOnClickListener(v -> {
+                    try {
+                        startActivity(new android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://quickcommerceapi.com/dashboard")));
+                    } catch (Exception ignored) { }
+                });
+                return;
+            }
+        }
     }
 
     /** Update the Members card's subtitle once the list is loaded. */

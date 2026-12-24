@@ -494,6 +494,48 @@ public class PriceClient {
         return String.format(java.util.Locale.US, "%.2f", d);
     }
 
+    /**
+     * Remaining API credits for the admin screen (2026-12-24, Midhun).
+     *
+     * GET /v1/credits is a free, non-billable endpoint (it is NOT a platform
+     * lookup — it never costs a credit). Returns the summary block:
+     *   {"summary": {"total_available": 2286, "total_used": 314, ...}}
+     *
+     * Blocking (HttpURLConnection) — call from a worker thread. Returns -1 on
+     * any failure so the UI can say "unavailable" rather than show a wrong 0.
+     */
+    public static int creditsRemaining() {
+        JSONObject sum = creditsSummary();
+        return sum == null ? -1 : sum.optInt("total_available", -1);
+    }
+
+    /** Credits already spent (for the "x of y" subtitle). -1 on failure. */
+    public static int creditsUsed() {
+        JSONObject sum = creditsSummary();
+        return sum == null ? -1 : sum.optInt("total_used", -1);
+    }
+
+    /** The summary object of GET /v1/credits, or null on any failure. */
+    private static JSONObject creditsSummary() {
+        String key = apiKey();
+        if (key == null || key.trim().isEmpty()) return null;
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(
+                    "https://api.quickcommerceapi.com/v1/credits").openConnection();
+            conn.setRequestMethod("GET");
+            conn.setRequestProperty("X-API-Key", key.trim());
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(12000);
+            if (conn.getResponseCode() != 200) return null;
+            return new JSONObject(readAll(conn.getInputStream())).optJSONObject("summary");
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
     private static String readAll(InputStream in) throws Exception {
         StringBuilder sb = new StringBuilder();
         try (BufferedReader r = new BufferedReader(

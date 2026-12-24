@@ -1138,6 +1138,20 @@ public class MainActivity extends AppCompatActivity {
         // screen within one frame; the chips arrive later.
         row.post(() -> schedulePriceFetch(row, it, done));
 
+        // 2026-12-24 (v1.9.1): SHARED household prices first. The snapshot on
+        // the item doc was written by whichever phone fetched it last, so the
+        // other phone gets prices for FREE (no API call). Freshness is checked
+        // against the same 2h TTL — pricesFrom() returns null when stale.
+        java.util.Map<String, PriceClient.Quote> shared =
+                com.midhun.shoppinglist.data.ItemsStore.pricesFrom(it);
+        if (shared != null && !shared.isEmpty()) {
+            String key = it.name.trim().toLowerCase(java.util.Locale.US);
+            priceCache.put(key, shared);
+            priceFetchedAt.put(key, System.currentTimeMillis());
+            paintChips(box, row, shared);
+            return;
+        }
+
         // Cached quotes can paint immediately — no network, no wait.
         String key = it.name.trim().toLowerCase(java.util.Locale.US);
         java.util.Map<String, PriceClient.Quote> cached = priceCache.get(key);
@@ -1186,6 +1200,19 @@ public class MainActivity extends AppCompatActivity {
         }
         if (pricingRemote.get() == -1) return;             // remotely disabled
 
+        // 2026-12-24 (v1.9.1): the SHARED snapshot on the item doc wins. If the
+        // other phone already fetched it within the TTL, we must NOT call the
+        // API — that is the whole point of the shared cache.
+        java.util.Map<String, PriceClient.Quote> sharedNow =
+                com.midhun.shoppinglist.data.ItemsStore.pricesFrom(it);
+        if (sharedNow != null && !sharedNow.isEmpty()) {
+            String skey = it.name.trim().toLowerCase(java.util.Locale.US);
+            priceCache.put(skey, sharedNow);
+            priceFetchedAt.put(skey, System.currentTimeMillis());
+            paintChips(box, row, sharedNow);
+            return;
+        }
+
         String key = it.name.trim().toLowerCase(java.util.Locale.US);
         java.util.Map<String, PriceClient.Quote> quotes = priceCache.get(key);
         Long at = priceFetchedAt.get(key);
@@ -1226,6 +1253,13 @@ public class MainActivity extends AppCompatActivity {
             // nothing. Empty results are NOT stored (PriceCache.put skips
             // them) so a platform outage is retried rather than remembered.
             com.midhun.shoppinglist.data.PriceCache.put(this, it.name, got);
+            // 2026-12-24 (v1.9.1): also publish the snapshot onto the ITEM DOC
+            // so the other phone in the household reads it instead of paying
+            // for its own lookup. Best-effort: a failed write just means they
+            // fetch for themselves.
+            try {
+                com.midhun.shoppinglist.data.ItemsStore.putPrices(hid, it.id, got);
+            } catch (Exception ignored) { }
             runOnUiThread(() -> {
                 // The row may have been recycled/removed by the time the
                 // network answers — the view is still valid to read, and if

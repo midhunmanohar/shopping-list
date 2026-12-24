@@ -23,6 +23,14 @@ public class Item {
     public Timestamp dueAt;
     public Timestamp notifiedAt;
 
+    // 2026-12-24 (v1.9.1): SHARED price snapshot, stored on the item doc so both
+    // phones in the household share one 2-hour lookup. `prices` is a map of
+    // platform -> {price, mrp, product, quantity, deeplink}; `pricesAt` is when
+    // it was fetched (Firestore Timestamp, server-side comparable). Absent on
+    // items that have never been priced (recipe rows, ordered rows).
+    public java.util.Map<String, Object> prices;
+    public Timestamp pricesAt;
+
     public boolean isPending() { return "pending".equals(status); }
     public boolean isDone()    { return "done".equals(status) || "ordered".equals(status); }
 

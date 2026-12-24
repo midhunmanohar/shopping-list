@@ -578,6 +578,94 @@ public class ItemsStore {
         it.notifiedAt = d.getTimestamp("notifiedAt");
         Long so = d.getLong("sortOrder");
         it.sortOrder = so == null ? 0 : so;
+        // 2026-12-24 (v1.9.1): shared price snapshot on the item doc.
+        Object pr = d.get("prices");
+        if (pr instanceof java.util.Map) {
+            //noinspection unchecked
+            it.prices = (java.util.Map<String, Object>) pr;
+        }
+        it.pricesAt = d.getTimestamp("pricesAt");
         return it;
+    }
+
+    /**
+     * Write the SHARED price snapshot onto the item doc (2026-12-24, v1.9.1).
+     *
+     * Why: the per-device cache meant each phone paid for its own lookup of
+     * the same item. Storing the snapshot on the item means the first phone to
+     * fetch pays (3 credits) and the other reads it for free — and because
+     * both phones already listen to the item docs, the second phone gets the
+     * prices pushed without doing anything.
+     *
+     * Shape: prices = { "BigBasket": {price,mrp,product,quantity,deeplink}, ... }
+     *        pricesAt = now (server timestamp would be better, but the app
+     *                   compares client-side and both phones' clocks are close;
+     *                   Timestamp.now() keeps it simple and offline-safe).
+     * Returns true on success. Best-effort: a failed write just means the
+     * other phone fetches for itself.
+     */
+    public static boolean putPrices(String hid, String itemId,
+                                    java.util.Map<String, com.midhun.shoppinglist.data.PriceClient.Quote> quotes) {
+        if (hid == null || itemId == null || quotes == null || quotes.isEmpty()) return false;
+        try {
+            java.util.Map<String, Object> out = new HashMap<>();
+            for (com.midhun.shoppinglist.data.PriceClient.Quote q : quotes.values()) {
+                if (q == null || q.platform == null || q.platform.isEmpty()) continue;
+                java.util.Map<String, Object> o = new HashMap<>();
+                o.put("price", q.price == null ? "" : q.price);
+                o.put("mrp", q.mrp == null ? "" : q.mrp);
+                o.put("product", q.product == null ? "" : q.product);
+                o.put("quantity", q.quantity == null ? "" : q.quantity);
+                o.put("deeplink", q.deeplink == null ? "" : q.deeplink);
+                out.put(q.platform, o);
+            }
+            if (out.isEmpty()) return false;
+            java.util.Map<String, Object> m = new HashMap<>();
+            m.put("prices", out);
+            m.put("pricesAt", Timestamp.now());
+            Tasks.await(Repo.items(hid).document(itemId).update(m));
+            return true;
+        } catch (Exception e) {
+            android.util.Log.w("ItemsStore", "putPrices failed for " + itemId, e);
+            return false;
+        }
+    }
+
+    /**
+     * Read the shared price snapshot off an Item and turn it back into Quotes.
+     * Returns null when the item has none (never priced), or when it is older
+     * than the TTL — so the caller falls through to its own cache/fetch.
+     */
+    public static java.util.Map<String, com.midhun.shoppinglist.data.PriceClient.Quote> pricesFrom(Item it) {
+        if (it == null || it.prices == null || it.prices.isEmpty() || it.pricesAt == null) return null;
+        long age = System.currentTimeMillis() - it.pricesAt.toDate().getTime();
+        if (age < 0) age = 0;                       // phone clock skew guard
+        if (age >= com.midhun.shoppinglist.data.PriceCache.TTL_MS) return null;
+        try {
+            java.util.Map<String, com.midhun.shoppinglist.data.PriceClient.Quote> out =
+                    new java.util.LinkedHashMap<>();
+            for (java.util.Map.Entry<String, Object> e : it.prices.entrySet()) {
+                if (!(e.getValue() instanceof java.util.Map)) continue;
+                //noinspection unchecked
+                java.util.Map<String, Object> p = (java.util.Map<String, Object>) e.getValue();
+                com.midhun.shoppinglist.data.PriceClient.Quote q =
+                        new com.midhun.shoppinglist.data.PriceClient.Quote();
+                q.platform = e.getKey();
+                q.price = str(p.get("price"));
+                q.mrp = str(p.get("mrp"));
+                q.product = str(p.get("product"));
+                q.quantity = str(p.get("quantity"));
+                q.deeplink = str(p.get("deeplink"));
+                q.available = true;
+                if (!q.price.isEmpty()) out.put(q.platform, q);
+            }
+            return out.isEmpty() ? null : out;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String str(Object o) {
+        return o == null ? "" : String.valueOf(o);
     }
 }

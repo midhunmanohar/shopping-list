@@ -33,13 +33,52 @@ const CHANNEL = "shopping_list";
  *
  * Returns an array of FCM token strings for the household. Tokens live at
  * devices/{uid}/tokens/{tokenId} where the doc id IS the token.
+ *
+ * 2026-12-28 (Midhun): "I see staging app notifications sent to production app
+ * as well. That is wrong and shouldn't happen."
+ *
+ * CAUSE: both builds sign in with the SAME Google account, so both register
+ * their FCM token under devices/{uid}/tokens — one shared collection. This
+ * fan-out sent to every token of every member, so a test event created in the
+ * STAGING household pushed to the PRODUCTION app too (and vice versa).
+ *
+ * FIX: each token now carries `pkg` (BuildConfig.APPLICATION_ID, written by
+ * PushRegistrar). A household is served by exactly ONE app build — the staging
+ * household (name "STAGING") by the .staging package, everything else by the
+ * production package. Tokens are filtered on that. Tokens with no `pkg` (older
+ * builds, before this change) are KEPT for production so a not-yet-updated
+ * prod phone still gets its notifications; they are NOT sent staging events.
  */
+const PROD_PKG = "com.midhun.shoppinglist";
+const STAGING_PKG = "com.midhun.shoppinglist.staging";
+
+/** Which app build owns this household? */
+async function pkgForHousehold(hid) {
+  try {
+    const h = await db.collection("households").doc(hid).get();
+    if (h.exists && String(h.get("name") || "").toUpperCase().startsWith("STAGING")) {
+      return STAGING_PKG;
+    }
+  } catch (e) {
+    logger.warn(`pkgForHousehold(${hid}) failed`, e);
+  }
+  return PROD_PKG;
+}
+
+/** Does this token belong to the app build that owns `hid`? */
+function tokenBelongsToApp(tokenDoc, ownerPkg) {
+  const pkg = tokenDoc.get("pkg");
+  if (!pkg) return ownerPkg === PROD_PKG;   // legacy token: prod only
+  return pkg === ownerPkg;
+}
+
 async function allTokensForHousehold(hid) {
   // Members: households/{hid}/members/{uid}
   const members = await db.collection(`households/${hid}/members`).get();
   const uids = members.docs.map((d) => d.id);
   if (uids.length === 0) return { tokens: [], uids };
 
+  const ownerPkg = await pkgForHousehold(hid);
   const tokens = [];
   // Where each token came from, so we can prune dead ones after send.
   const origin = [];
@@ -52,6 +91,14 @@ async function allTokensForHousehold(hid) {
       // no app build needed.
       if (t.get("muted") === true) {
         logger.info(`token ${uid}/${t.id} is muted — skipped`);
+        continue;
+      }
+      // 2026-12-28: don't cross apps — the staging household must never push
+      // to the production phone, and vice versa.
+      if (!tokenBelongsToApp(t, ownerPkg)) {
+        logger.info(
+          `token ${uid}/${t.id} is pkg=${t.get("pkg") || "(legacy)"} — skipped for ${ownerPkg}`
+        );
         continue;
       }
       const fcmToken = t.get("fcmToken") || t.id;

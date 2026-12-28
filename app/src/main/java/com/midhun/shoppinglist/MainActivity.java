@@ -23,7 +23,9 @@ import com.google.firebase.firestore.QueryDocumentSnapshot;
 import com.midhun.shoppinglist.data.HouseholdStore;
 import com.midhun.shoppinglist.data.Item;
 import com.midhun.shoppinglist.data.ItemsStore;
+import com.midhun.shoppinglist.data.PriceCache;
 import com.midhun.shoppinglist.data.PriceClient;
+import com.midhun.shoppinglist.data.PriceSchedule;
 import com.midhun.shoppinglist.data.RecentNames;
 import com.midhun.shoppinglist.data.TagsStore;
 import com.midhun.shoppinglist.data.Repo;
@@ -61,28 +63,26 @@ public class MainActivity extends AppCompatActivity {
     // 2026-12-24: live price cache for the current screen render.
     //   name (lowercased) -> platform -> Quote   (in-memory, per process)
     // Lookups are best-effort and ASYNC: a row renders immediately, and the
-    // chips appear in place if/when the API answers. Prices are stamped so a
-    // process that has been alive for hours doesn't show stale data forever —
-    // see PRICE_TTL_MS.
-    // 2026-12-24 (Midhun): 30 min -> 2 HOURS, matching PriceCache.TTL_MS.
-    // A shorter in-memory TTL would re-bill while the disk cache still says
-    // the price is good.
+    // chips appear in place if/when the API answers.
+    // 2026-12-28 (Midhun): "Don't blank the chips after the TTL, just retain
+    // it until next refresh." PRICE_TTL_MS is no longer consulted by the paint
+    // path (see priceFresh) — quotes stay until the twice-a-day sweep
+    // replaces them. Kept only so the constant still exists for PriceCache.
     private static final long PRICE_TTL_MS =
             com.midhun.shoppinglist.data.PriceCache.TTL_MS;
 
     /**
-     * Is this cached quote set still fresh? A PARTIAL set (some platform
-     * missing — normally Zepto) only stays fresh for PriceCache.PARTIAL_TTL_MS
-     * (10 min), so the missing platform is retried on the next open instead of
-     * being remembered for two hours.
+     * Is this cached quote set still usable for painting?
+     *
+     * 2026-12-28 (Midhun): "Don't blank the chips after the TTL, just retain
+     * it until next refresh." This used to return false once the 2h (or 10-min
+     * partial) TTL elapsed, which is what made the chips disappear between
+     * refreshes. It now only checks that we HAVE quotes — age is decided by
+     * the twice-a-day sweep (maybeSweepPrices / ItemsStore.staleForPricing),
+     * not here. Nothing in the paint path expires any more.
      */
     private boolean priceFresh(java.util.Map<String, PriceClient.Quote> quotes, Long at) {
-        if (quotes == null || at == null || quotes.isEmpty()) return false;
-        long age = System.currentTimeMillis() - at;
-        long ttl = quotes.size() < PriceClient.PLATFORMS.length
-                ? com.midhun.shoppinglist.data.PriceCache.PARTIAL_TTL_MS
-                : PRICE_TTL_MS;
-        return age < ttl;
+        return quotes != null && !quotes.isEmpty();
     }
     private final java.util.Map<String, java.util.Map<String, PriceClient.Quote>> priceCache =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -91,6 +91,19 @@ public class MainActivity extends AppCompatActivity {
     private final java.util.Set<String> priceInFlight =
             java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
     /** Public only so the staging build can hide chips on the release app. */
+    /**
+     * 2026-12-28: debounce for the twice-a-day price sweep — the last
+     * "day#window" we made a claim DECISION for. Opening the app 20 times in
+     * one window must not mean 20 claim attempts.
+     */
+    private String lastSweepDecision = null;
+
+    /**
+     * 2026-12-28 (Midhun): "when we add a new item the price can be fetched
+     * immediately." Items added in this process get a one-shot immediate
+     * lookup, outside the twice-daily sweep (see addItemThenPrice).
+     * Guarded by the per-name in-flight set so two quick adds can't double-bill.
+     */
     private final boolean pricingEnabled =
             BuildConfig.QCA_API_KEY != null && !BuildConfig.QCA_API_KEY.trim().isEmpty();
 
@@ -816,6 +829,9 @@ public class MainActivity extends AppCompatActivity {
                 for (Item it : done) addRow(it, true);
             }
         }
+        // 2026-12-28 (Midhun): the rows are on screen — now, and only now, ask
+        // whether a twice-a-day price refresh is due (never blocks the render).
+        onListRendered();
     }
 
     /** Does this item match the (already-lowercased) search query? */
@@ -996,6 +1012,16 @@ public class MainActivity extends AppCompatActivity {
 
     private void rerenderItems() {
         if (lastKind != null) renderList(lastKind, lastPending, lastDone);
+    }
+
+    /**
+     * 2026-12-28: called at the END of a list render — after the rows are on
+     * screen (so the list never waits on the API), it asks whether a twice-a-day
+     * price refresh is due. Debounced + atomically claimed, so the answer is
+     * "yes" at most twice per calendar day across BOTH phones.
+     */
+    private void onListRendered() {
+        maybeSweepPrices();
     }
 
     /** Section header that toggles the Ordered/Done list. */
@@ -1179,20 +1205,20 @@ public class MainActivity extends AppCompatActivity {
         android.view.ViewGroup box = row.findViewById(R.id.item_prices);
         if (box == null) return;
 
-        // 2026-12-24 (Midhun): "the flow of price fetch should be — when we add
-        // the item, let the list populate the item FIRST and then fetch for the
-        // prices. Otherwise it takes time to display the item itself."
-        //
-        // So NOTHING here touches the network on the render path, and the
-        // lookup is deferred: the row is laid out and drawn first, then the
-        // price work is posted behind the frame. The item (name + meta) is on
-        // screen within one frame; the chips arrive later.
+        // 2026-12-28 (Midhun): "twice a day, one after 8am and once after 4pm
+        // — two refreshes per day no matter who opens the app." The row no
+        // longer decides on its own whether to call the API; a sweep does.
+        // bindPrices only PAINTS whatever is already cached (shared snapshot →
+        // memory → disk) and lets the sweep repaint when it fetches.
         row.post(() -> schedulePriceFetch(row, it, done));
 
         // 2026-12-24 (v1.9.1): SHARED household prices first. The snapshot on
         // the item doc was written by whichever phone fetched it last, so the
-        // other phone gets prices for FREE (no API call). Freshness is checked
-        // against the same 2h TTL — pricesFrom() returns null when stale.
+        // other phone gets prices for FREE (no API call). Since 2026-12-28 the
+        // snapshot is NOT clamped to a 2h TTL any more: the twice-a-day sweep
+        // owns freshness, and a morning price must stay on screen all evening
+        // (it can be up to ~16h old during the overnight dead zone and still
+        // be the right thing to show — see PriceSchedule).
         java.util.Map<String, PriceClient.Quote> shared =
                 com.midhun.shoppinglist.data.ItemsStore.pricesFrom(it);
         if (shared != null && !shared.isEmpty()) {
@@ -1224,10 +1250,17 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * The deferred half of bindPrices: reads the remote kill switch and, on a
-     * cache miss, starts the lookup. Runs AFTER the row has been rendered, on
-     * a worker thread — never on the UI thread and never before the item is on
-     * screen.
+     * The deferred half of bindPrices, 2026-12-28 (Midhun):
+     *
+     * "modify the price api calls to happen only twice a day. One after 8am
+     *  and once after 4pm only. So two refreshes per day no matter who opens
+     *  the app."
+     *
+     * So this method NO LONGER calls the API. It only paints what is already
+     * cached (shared snapshot on the item doc → in-memory → disk). All fetching
+     * moved to the sweep in {@link #sweepPrices()} which runs at most twice per
+     * calendar day and is gated by a SHARED counter so his and her phone
+     * together get two refreshes, not two each.
      */
     private void schedulePriceFetch(View row, Item it, boolean done) {
         if (done || it.isReminder()) return;
@@ -1236,9 +1269,7 @@ public class MainActivity extends AppCompatActivity {
         if (box == null) return;
 
         // Remote kill switch (see pricingRemote). Read once per session on a
-        // worker thread; until it lands the default is ON, so the very first
-        // render may fetch once even if the switch is already off. Acceptable:
-        // one lookup, and the chips are hidden as soon as the flag is home.
+        // worker thread; until it lands the default is ON.
         if (!pricingRemoteChecked) {
             pricingRemoteChecked = true;
             new Thread(() -> {
@@ -1252,8 +1283,8 @@ public class MainActivity extends AppCompatActivity {
         if (pricingRemote.get() == -1) return;             // remotely disabled
 
         // 2026-12-24 (v1.9.1): the SHARED snapshot on the item doc wins. If the
-        // other phone already fetched it within the TTL, we must NOT call the
-        // API — that is the whole point of the shared cache.
+        // other phone already fetched it, we must NOT call the API — that is
+        // the whole point of the shared cache.
         java.util.Map<String, PriceClient.Quote> sharedNow =
                 com.midhun.shoppinglist.data.ItemsStore.pricesFrom(it);
         if (sharedNow != null && !sharedNow.isEmpty()) {
@@ -1269,10 +1300,6 @@ public class MainActivity extends AppCompatActivity {
         Long at = priceFetchedAt.get(key);
         boolean fresh = priceFresh(quotes, at);
 
-        // 2026-12-24 (Midhun): "fetch only 2 hours once for the existing list
-        // items even if the app is opened multiple times." The in-memory map
-        // dies with the process, so a restart re-billed every row. PriceCache
-        // is the disk-backed layer (2h TTL) that survives restarts.
         if (!fresh) {
             java.util.Map<String, PriceClient.Quote> fromDisk =
                     com.midhun.shoppinglist.data.PriceCache.get(this, it.name);
@@ -1280,43 +1307,137 @@ public class MainActivity extends AppCompatActivity {
                 priceCache.put(key, fromDisk);
                 priceFetchedAt.put(key, System.currentTimeMillis());
                 quotes = fromDisk;
-                fresh = true;
             }
         }
 
         if (quotes != null && !quotes.isEmpty()) {
             paintChips(box, row, quotes);
         }
+        // NOTE: no network here any more. The twice-a-day sweep owns fetching.
+    }
 
-        if (fresh) return;                                 // cache hit, nothing to do
-        if (!priceInFlight.add(key)) return;               // already fetching
-
-        final android.view.ViewGroup fbox = box;
-        final android.view.View frow = row;
+    /**
+     * 2026-12-28 (Midhun): "when we add a new item the price can be fetched
+     * immediately."
+     *
+     * The twice-a-day rule (see maybeSweepPrices) governs the EXISTING list:
+     * two sweeps a day, shared by both phones. A row the user just created is
+     * a different animal — waiting until 4pm to show a price for something
+     * they are looking at right now reads as broken. So a new item gets ONE
+     * immediate lookup, then drops into the normal schedule (the row gains a
+     * pricesAt inside the current window, so the next sweep treats it as done).
+     *
+     * COST CONTROL (his credit concern): this path is per-ADD, so it is
+     * bounded by how many items a person actually adds, not by app opens or
+     * list size. It is NOT granted on every render — only from this call site,
+     * which runs once per successful add. The in-flight set stops a
+     * double-tap from billing twice for the same name.
+     *
+     * Recipe rows never come through here (addRecipe uses ItemsStore.addRecipe,
+     * which doesn't call this), matching the rule that recipe ingredients get
+     * no price fetch at all.
+     */
+    private void priceNewItem(String itemId, String name) {
+        if (itemId == null || name == null || name.trim().isEmpty()) return;
+        final String key = name.trim().toLowerCase(java.util.Locale.US);
+        if (!priceInFlight.add(key)) return;              // already looking it up
         new Thread(() -> {
-            java.util.Map<String, PriceClient.Quote> got =
-                    PriceClient.lookup(it.name);
-            priceCache.put(key, got);
-            priceFetchedAt.put(key, System.currentTimeMillis());
-            priceInFlight.remove(key);
-            if (got.isEmpty()) return;
-            // Write through to disk so a restart inside the 2h window costs
-            // nothing. Empty results are NOT stored (PriceCache.put skips
-            // them) so a platform outage is retried rather than remembered.
-            com.midhun.shoppinglist.data.PriceCache.put(this, it.name, got);
-            // 2026-12-24 (v1.9.1): also publish the snapshot onto the ITEM DOC
-            // so the other phone in the household reads it instead of paying
-            // for its own lookup. Best-effort: a failed write just means they
-            // fetch for themselves.
             try {
-                com.midhun.shoppinglist.data.ItemsStore.putPrices(hid, it.id, got);
-            } catch (Exception ignored) { }
-            runOnUiThread(() -> {
-                // The row may have been recycled/removed by the time the
-                // network answers — the view is still valid to read, and if
-                // it is detached the repaint is simply invisible.
-                paintChips(fbox, frow, got);
-            });
+                java.util.Map<String, PriceClient.Quote> got = PriceClient.lookup(name);
+                priceInFlight.remove(key);
+                if (got == null || got.isEmpty()) return; // outage — next sweep retries
+                priceCache.put(key, got);
+                priceFetchedAt.put(key, System.currentTimeMillis());
+                PriceCache.put(this, name, got);
+                try {
+                    ItemsStore.putPrices(hid, itemId, got);
+                } catch (Exception ignored) { }
+                runOnUiThread(this::rerenderItems);
+            } catch (Exception e) {
+                priceInFlight.remove(key);
+                android.util.Log.w("Prices", "priceNewItem failed", e);
+            }
+        }).start();
+    }
+
+    /**
+     * 2026-12-28 (Midhun): the twice-a-day price REFRESH.
+     *
+     * "price api calls to happen only twice a day. One after 8am and once after
+     *  4pm only … no matter who opens the app."
+     *
+     * Called once per list render (after the list has painted) and debounced to
+     * one gate decision per window, so opening the app 20 times does NOT mean 20
+     * decisions. A sweep happens only if:
+     *
+     *   1. it is past 07:59 local (PriceSchedule.slotAt().window >= 0),
+     *   2. this window has NOT been claimed yet — the claim is a CREATE of
+     *      households/{hid}/priceSchedule/window/{day}T{window}, so exactly one
+     *      phone in the household wins it (Repo.claimWindowTx),
+     *   3. there is at least one pending item whose snapshot was NOT taken in
+     *      this window (ItemsStore.staleForPricing) — nothing is claimed just to
+     *      re-price rows that are already current.
+     *
+     * The second phone to open sees the claim, does nothing, and renders the
+     * prices the first phone published on the item docs — "if one phone fetches
+     * the data then the same data can be displayed on the second phone".
+     *
+     * He chose (2026-12-28) the rescuing variant: a missed window is rescued on
+     * the next open, still capped at 2 windows per calendar day.
+     */
+    private void maybeSweepPrices() {
+        if (!pricingEnabled) return;
+        if (hid == null) return;
+        final long now = System.currentTimeMillis();
+        final com.midhun.shoppinglist.data.PriceSchedule.Slot slot =
+                com.midhun.shoppinglist.data.PriceSchedule.slotAt(now);
+        // Debounce: one gate decision per window per process.
+        String stamp = slot.day + "#" + slot.window;
+        if (stamp.equals(lastSweepDecision)) return;
+        lastSweepDecision = stamp;
+        if (slot.window < 0) return;                       // before 8am — no window
+        if (pricingRemote.get() == -1) return;             // remotely disabled
+
+        final String wid = PriceSchedule.windowId(slot.day, slot.window);
+        new Thread(() -> {
+            try {
+                // 1. Has THIS window been claimed already? Then the other phone
+                //    (or this app earlier in the same window) already swept and
+                //    published the prices — we only read them. That is exactly
+                //    "if one phone fetches the data the same data is displayed
+                //    on the second phone". Still paint cached prices if we have
+                //    them; the snapshot listener does the rest.
+                if (ItemsStore.windowClaimed(hid, wid)) return;
+
+                // 2. Is anything actually stale? Cheap check before claiming —
+                //    a window where every row is already current costs no
+                //    claim, so the budget can be spent on a real refresh.
+                java.util.List<Item> stale =
+                        ItemsStore.staleForPricing(hid, slot.opensAtMs, slot.closesAtMs);
+                if (stale.isEmpty()) return;
+
+                // 3. Claim the window. This is a CREATE of a doc whose ID is
+                //    the window: exactly one phone in the household can win it.
+                if (!ItemsStore.claimWindow(hid, wid)) return;   // lost the race → do nothing
+                PriceSchedule.markSwept(this, slot.day, slot.window);
+
+                for (Item it : stale) {
+                    if (it.name == null || it.name.trim().isEmpty()) continue;
+                    java.util.Map<String, PriceClient.Quote> got =
+                            PriceClient.lookup(it.name);
+                    if (got.isEmpty()) continue;           // platform outage: retry next window
+                    String key = it.name.trim().toLowerCase(java.util.Locale.US);
+                    priceCache.put(key, got);
+                    priceFetchedAt.put(key, System.currentTimeMillis());
+                    PriceCache.put(this, it.name, got);
+                    try {
+                        ItemsStore.putPrices(hid, it.id, got);
+                    } catch (Exception ignored) { }
+                }
+                runOnUiThread(this::rerenderItems);
+            } catch (Exception e) {
+                android.util.Log.w("Prices", "sweep failed", e);
+            }
         }).start();
     }
 
@@ -1497,6 +1618,14 @@ public class MainActivity extends AppCompatActivity {
                             Toast.LENGTH_SHORT).show());
                 } else {
                     RecentNames.remember(MainActivity.this, name);
+                    // 2026-12-28 (Midhun): "when we add a new item the price can
+                    // be fetched immediately." The twice-a-day sweep stays the
+                    // rule for everything already on the list; a brand-new row
+                    // gets ONE immediate lookup so the user doesn't stare at an
+                    // empty chip column for hours. See priceNewItem().
+                    if ("shopping".equals(k) && pricingEnabled) {
+                        priceNewItem(id, name);
+                    }
                 }
             }).start();
         });

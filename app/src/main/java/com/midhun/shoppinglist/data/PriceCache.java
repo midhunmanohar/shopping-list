@@ -10,18 +10,21 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Disk-backed price cache with a 2-hour TTL (2026-12-24, Midhun's ask).
+ * Disk-backed price cache (2026-12-24) — the on-device copy of the last
+ * fetched quotes.
  *
- * WHY: the in-memory cache lived only as long as the process. Every app
- * restart re-fetched, and each lookup costs 3 API credits (1 per platform).
- * With prices only changing a few times a day, re-billing on every open is
- * waste.
+ * 2026-12-28 (Midhun): the TTL RULES CHANGED. It used to be "fetch once per
+ * 2 hours, per item, per device". It is now a twice-a-day schedule: one
+ * sweep after 8am and one after 4pm, shared across the household
+ * (see PriceSchedule + ItemsStore.claimRefill). This file is now only the
+ * fallback paint layer for the window where the SERVER snapshot is missing
+ * (e.g. the Firestore write failed). get() serves a cached entry REGARDLESS of
+ * age — "don't blank the chips after the TTL, just retain it until next
+ * refresh" — so TTL_MS/PARTIAL_TTL_MS no longer expire anything; staleness is
+ * decided by the sweep (ItemsStore.staleForPricing with PriceSchedule windows).
  *
- * RULE (his words): "fetch only 2 hours once for the existing list items even
- * if the app is opened multiple times." So:
- *   - a lookup for an item name is stored with a timestamp;
- *   - reopening the app within 2h serves the stored quotes and makes NO call;
- *   - after 2h the entry is stale and the row re-fetches.
+ * WHY IT EXISTS AT ALL: the in-memory cache died with the process, so every
+ * restart re-billed. Each lookup costs 3 API credits (1 per platform).
  *
  * Stored shape (one SharedPreferences file, keyed by lowercased item name):
  *   "<name>" -> {"at": <epochMillis>, "q": [ {platform, price, mrp, product,
@@ -29,7 +32,7 @@ import java.util.Map;
  *
  * NOT stored: failures. An empty result is not written, so a platform that
  * was down (Zepto drops out intermittently) is retried instead of being
- * remembered as "no price" for two hours.
+ * remembered as "no price".
  */
 public class PriceCache {
 
@@ -61,14 +64,15 @@ public class PriceCache {
     }
 
     /**
-     * Cached quotes for this item, or null when there is none or it is older
-     * than 2 hours. Fresh + empty is impossible: empty results are never
-     * stored (see class comment).
+     * Cached quotes for this item, or null when there is none.
      *
-     * 2026-12-24: PARTIAL entries (fewer than the 3 expected platforms — i.e.
-     * Zepto was missing) expire after PARTIAL_TTL_MS (10 min) instead of 2h,
-     * so a platform outage gets retried on the next open rather than being
-     * remembered for two hours. See the Zepto retry in PriceClient.
+     * 2026-12-28 (Midhun): NO age check — "don't blank the chips after the
+     * TTL, just retain it until next refresh". An entry is served until the
+     * twice-a-day sweep replaces it (ItemsStore.staleForPricing decides what
+     * needs re-pricing; this getter never decides anything).
+     *
+     * Fresh + empty is impossible: empty results are never stored (see class
+     * comment).
      */
     public static Map<String, PriceClient.Quote> get(Context c, String itemName) {
         String k = key(itemName);
@@ -79,12 +83,16 @@ public class PriceCache {
             JSONObject o = new JSONObject(raw);
             long at = o.optLong("at", 0L);
             if (at <= 0L) return null;
-            long age = System.currentTimeMillis() - at;
             JSONArray arr = o.optJSONArray("q");
             if (arr == null || arr.length() == 0) return null;
-            boolean partial = arr.length() < PriceClient.PLATFORMS.length;
-            long ttl = partial ? PARTIAL_TTL_MS : TTL_MS;
-            if (age >= ttl) return null;
+            // 2026-12-28 (Midhun): "Don't blank the chips after the TTL, just
+            // retain it until next refresh." The age check is GONE. A cached
+            // quote is now served until the twice-a-day sweep replaces it —
+            // the same rule pricesFrom() follows for the shared snapshot.
+            // A price from this morning is the right thing to show at 2am;
+            // showing nothing is worse than showing a few-hours-old number.
+            // Staleness is decided by the sweep (ItemsStore.staleForPricing
+            // with PriceSchedule window bounds), never by this getter.
             Map<String, PriceClient.Quote> out = new LinkedHashMap<>();
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject q = arr.optJSONObject(i);

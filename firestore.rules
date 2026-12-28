@@ -131,6 +131,28 @@ service cloud.firestore {
         allow delete: if isMember(hid);
       }
 
+      // ---------- price refresh window claims (2026-12-28) ----------
+      // ONE DOCUMENT PER REFRESH WINDOW: priceSchedule/{day}T{window}
+      // (e.g. "2026-12-28T0" for the morning, "2026-12-28T1" for the evening).
+      //
+      // Claiming a window = CREATING this doc. Firestore will not let the same
+      // document ID be created twice, so the first phone into the window wins
+      // the sweep and the second phone's create is refused (ALREADY_EXISTS) and
+      // it just renders the prices the first phone published on the item docs.
+      // That is what makes "2 refreshes per day no matter who opens the app"
+      // true across BOTH phones — no counter, no read-modify-write, no race
+      // that two devices can both win.
+      //
+      // Rules: any member may read a claim; a member may CREATE one (that is
+      // the claim) but once it exists it is immutable — no update, no delete,
+      // so a window can never be re-claimed or un-claimed.
+      match /priceSchedule/{windowId} {
+        allow read: if isMember(hid);
+        allow create: if isMember(hid)
+                      && request.resource.data.claimedBy == uid();
+        allow update, delete: if false;
+      }
+
       // ---------- tags (NFC) ----------
       match /tags/{tagId} {
         allow read: if isMember(hid);

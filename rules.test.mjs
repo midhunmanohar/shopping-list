@@ -314,6 +314,46 @@ await ok("member CANNOT create admins/* for someone else", async () => {
   await assertFails(setDoc(doc(db(WIFE), "admins", ADMIN), { admin: true }));
 });
 
+console.log("\n— price refresh window claims (2026-12-28: twice a day, shared) —");
+await ok("member CAN claim a window (create the claim doc)", async () => {
+  await assertSucceeds(setDoc(doc(db(ADMIN), "households", HID,
+          "priceSchedule", "2026-12-28T0"), {
+    claimedBy: ADMIN, claimedAt: now(),
+  }));
+});
+await ok("member CANNOT claim the SAME window twice (doc exists)", async () => {
+  await assertFails(setDoc(doc(db(WIFE), "households", HID,
+          "priceSchedule", "2026-12-28T0"), {
+    claimedBy: WIFE, claimedAt: now(),
+  }));
+});
+await ok("member CAN claim a DIFFERENT window (evening)", async () => {
+  await assertSucceeds(setDoc(doc(db(WIFE), "households", HID,
+          "priceSchedule", "2026-12-28T1"), {
+    claimedBy: WIFE, claimedAt: now(),
+  }));
+});
+await ok("member CANNOT update an existing claim (immutable)", async () => {
+  await assertFails(updateDoc(doc(db(WIFE), "households", HID,
+          "priceSchedule", "2026-12-28T0"), {
+    claimedBy: WIFE,
+  }));
+});
+await ok("member CANNOT delete a claim (window stays spent)", async () => {
+  await assertFails(deleteDoc(doc(db(ADMIN), "households", HID,
+          "priceSchedule", "2026-12-28T0")));
+});
+await ok("member CANNOT claim a window in someone else's name", async () => {
+  await assertFails(setDoc(doc(db(WIFE), "households", HID,
+          "priceSchedule", "2026-12-28T9"), {
+    claimedBy: ADMIN, claimedAt: now(),
+  }));
+});
+await ok("stranger CANNOT read a window claim", async () => {
+  await assertFails(getDoc(doc(db(STRANGER), "households", HID,
+          "priceSchedule", "2026-12-28T0")));
+});
+
 await testEnv.cleanup();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

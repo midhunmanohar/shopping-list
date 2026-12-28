@@ -547,6 +547,58 @@ public class ItemsStore {
         } catch (Exception ignored) { }
     }
 
+    /**
+     * 2026-12-28 (Midhun): the rows the twice-a-day sweep should (re)price.
+     *
+     * A row is included when it is a pending shopping row that is NOT a recipe
+     * ingredient, its name is non-empty, and EITHER it has no price snapshot at
+     * all OR its snapshot was not taken in the CURRENT refresh window.
+     *
+     * "Not taken in this window" = the snapshot's timestamp is NOT inside
+     * [windowStartMs, windowEndMs). The boundaries come from
+     * PriceSchedule.slotAt(now) — windows are 08:00→16:00 and 16:00→24:00.
+     *
+     * WHY A RANGE AND NOT "older than the window opened": the first version of
+     * this used `pricesAt < opensAtMs` — but the sweep runs INSIDE the window,
+     * so a snapshot it had just written was still >= opensAtMs... except when
+     * it was written earlier in the SAME window (e.g. 09:00, sweep at 11:00),
+     * where 09:00 >= 08:00 made the row look fresh and the 11:00 sweep would
+     * skip it. Conversely a row priced at 07:50 is < 08:00 and correctly gets
+     * picked up. The RANGE test is unambiguous: only prices stamped inside this
+     * window count as done, everything else (older, or clock-skewed future) is
+     * stale.
+     *
+     * Recipe rows are excluded for the same reason they never got prices before:
+     * one recipe adds N ingredients and each costs 3 credits.
+     *
+     * Blocking — call off the UI thread.
+     */
+    public static java.util.List<Item> staleForPricing(String hid, long windowStartMs, long windowEndMs) {
+        java.util.List<Item> out = new java.util.ArrayList<>();
+        if (hid == null) return out;
+        try {
+            QuerySnapshot qs = Tasks.await(Repo.items(hid)
+                    .whereEqualTo("kind", "shopping")
+                    .whereEqualTo("status", "pending")
+                    .get());
+            for (DocumentSnapshot d : qs.getDocuments()) {
+                Item it = map(d);
+                if (it.name == null || it.name.trim().isEmpty()) continue;
+                if ("recipe".equals(it.source)) continue;
+                if (it.recipeId != null && !it.recipeId.trim().isEmpty()) continue;
+                if (it.prices == null || it.prices.isEmpty() || it.pricesAt == null) {
+                    out.add(it);                       // never priced
+                    continue;
+                }
+                long at = it.pricesAt.toDate().getTime();
+                if (at < windowStartMs || at >= windowEndMs) out.add(it);
+            }
+        } catch (Exception e) {
+            android.util.Log.w("ItemsStore", "staleForPricing failed", e);
+        }
+        return out;
+    }
+
     /** Read one item (used by the NFC resolve path in Phase 4). */
     public static Item read(String hid, String itemId) {
         try {
@@ -633,14 +685,19 @@ public class ItemsStore {
 
     /**
      * Read the shared price snapshot off an Item and turn it back into Quotes.
-     * Returns null when the item has none (never priced), or when it is older
-     * than the TTL — so the caller falls through to its own cache/fetch.
+     *
+     * 2026-12-28 (Midhun, twice-a-day): this used to return null when the
+     * snapshot was older than 2h, which meant a 4pm price vanished from the
+     * screen by 6pm and the overnight gap (16:00 → 08:00) showed NOTHING for
+     * eight hours. With the fetch on a fixed twice-daily schedule the
+     * snapshot has to STAY VISIBLE until the next sweep replaces it — a price
+     * from this morning is still the best answer at 2am. Freshness is now the
+     * sweep's job (ItemsStore.staleForPricing), not this getter's.
+     *
+     * Returns null only when the item has never been priced.
      */
     public static java.util.Map<String, com.midhun.shoppinglist.data.PriceClient.Quote> pricesFrom(Item it) {
         if (it == null || it.prices == null || it.prices.isEmpty() || it.pricesAt == null) return null;
-        long age = System.currentTimeMillis() - it.pricesAt.toDate().getTime();
-        if (age < 0) age = 0;                       // phone clock skew guard
-        if (age >= com.midhun.shoppinglist.data.PriceCache.TTL_MS) return null;
         try {
             java.util.Map<String, com.midhun.shoppinglist.data.PriceClient.Quote> out =
                     new java.util.LinkedHashMap<>();
@@ -667,5 +724,45 @@ public class ItemsStore {
 
     private static String str(Object o) {
         return o == null ? "" : String.valueOf(o);
+    }
+
+    /**
+     * Try to CLAIM this refresh window for the sweep (2026-12-28, Midhun).
+     *
+     * "twice a day ... no matter who opens the app" — the API key lives in
+     * both phones, so the only way two devices can share one schedule is a
+     * marker they both look at. That marker is ONE DOCUMENT PER WINDOW:
+     *
+     *     households/{hid}/priceSchedule/window/{day}T{window}
+     *
+     * Claiming = creating that doc. Firestore guarantees a document can only
+     * be created once, so there is NO race to lose: the first phone in the
+     * window gets true and sweeps; the second gets false (ALREADY_EXISTS) and
+     * simply renders whatever the first phone published. No counter, no
+     * read-modify-write, nothing that two phones can both win.
+     *
+     * Returns true if YOU own this window's sweep, false if it was already
+     * claimed (by the other phone, or by this app earlier in the same window).
+     */
+    public static boolean claimWindow(String hid, String windowId) {
+        if (hid == null || windowId == null) return false;
+        try {
+            Boolean ok = Tasks.await(Repo.claimWindowTx(hid, windowId));
+            return ok != null && ok;
+        } catch (Exception e) {
+            android.util.Log.w("ItemsStore", "claimWindow failed", e);
+            return false;
+        }
+    }
+    /** Has this window already been claimed (by either phone)? */
+    public static boolean windowClaimed(String hid, String windowId) {
+        if (hid == null || windowId == null) return true;
+        try {
+            DocumentSnapshot d = Tasks.await(Repo.priceSchedule(hid)
+                    .document(windowId).get());
+            return d != null && d.exists();
+        } catch (Exception e) {
+            return false;           // unknown: let the claim attempt decide
+        }
     }
 }

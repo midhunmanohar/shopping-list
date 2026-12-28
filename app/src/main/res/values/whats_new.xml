@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  2026-12-25 (v1.9.1): release notes shown once on the first launch of an
+  2026-12-28 (v1.10): release notes shown once on the first launch of an
   updated build. Keep the CURRENT version's notes in `whats_new_notes`;
   older notes are not kept in the APK (the GitHub release has the history).
 -->
 <resources>
     <string name="whats_new_title">What\'s new in %1$s</string>
-    <string name="whats_new_notes">• Prices are now shared — if one phone has already looked up an item, the other phone shows them instantly without a new lookup.\n\n• Admin: you can now see your remaining price-lookups credit balance.</string>
+    <string name="whats_new_notes">• Prices now refresh twice a day — once after 8am and once after 4pm. Opening the app in between costs no price lookups.\n\n• Both phones share the same two refreshes, so it stays two per day no matter which phone you open.\n\n• A newly added item still shows its price straight away.\n\n• Prices stay on screen until the next refresh — they no longer disappear after a couple of hours.</string>
 </resources>
